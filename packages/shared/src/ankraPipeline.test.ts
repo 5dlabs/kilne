@@ -187,16 +187,16 @@ describe("parseGitHubSlugFromRemoteUrl", () => {
 describe("Ankra portal URL builders", () => {
   it("builds repository and run URLs with and without organisationId", () => {
     expect(ankraPortalRepoUrl("https://platform.ankra.app/", "repo 1")).toBe(
-      "https://platform.ankra.app/pipelines/repo%201",
+      "https://platform.ankra.app/next/pipelines/repo%201",
     );
     expect(ankraPortalRepoUrl("https://ankra.example/", "repo-1", "org-1")).toBe(
-      "https://ankra.example/org/org-1/pipelines/repo-1",
+      "https://ankra.example/next/pipelines/repo-1?org=org-1",
     );
     expect(ankraPortalRunUrl("", "repo-1", "run-1")).toBe(
-      "https://platform.ankra.app/pipelines/repo-1/runs/run-1",
+      "https://platform.ankra.app/next/pipelines/repo-1/runs/run-1",
     );
     expect(ankraPortalRunUrl("https://platform.ankra.app", "repo-1", "run-1", "org-1")).toBe(
-      "https://platform.ankra.app/org/org-1/pipelines/repo-1/runs/run-1",
+      "https://platform.ankra.app/next/pipelines/repo-1/runs/run-1?org=org-1",
     );
   });
 });

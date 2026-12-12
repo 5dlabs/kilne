@@ -560,8 +560,8 @@ export function ankraPortalRepoUrl(
   const repo = encodeURIComponent(repositoryId.trim());
   const org = organisationId?.trim() ?? "";
   return org.length > 0
-    ? `${base}/org/${encodeURIComponent(org)}/pipelines/${repo}`
-    : `${base}/pipelines/${repo}`;
+    ? `${base}/next/pipelines/${repo}?org=${encodeURIComponent(org)}`
+    : `${base}/next/pipelines/${repo}`;
 }
 
 export function ankraPortalRunUrl(
@@ -570,5 +570,11 @@ export function ankraPortalRunUrl(
   runId: string,
   organisationId?: string | null,
 ): string {
-  return `${ankraPortalRepoUrl(baseUrl, repositoryId, organisationId)}/runs/${encodeURIComponent(runId.trim())}`;
+  const base = normalizePortalBaseUrl(baseUrl);
+  const repo = encodeURIComponent(repositoryId.trim());
+  const run = encodeURIComponent(runId.trim());
+  const org = organisationId?.trim() ?? "";
+  return org.length > 0
+    ? `${base}/next/pipelines/${repo}/runs/${run}?org=${encodeURIComponent(org)}`
+    : `${base}/next/pipelines/${repo}/runs/${run}`;
 }
