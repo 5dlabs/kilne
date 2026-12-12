@@ -28,8 +28,8 @@ if [ -n "${ANKRA_RUN_ID:-}" ] || [ "$REPO_ROOT" = "/workspace" ]; then
     "$_ankra_tools/bin" \
     "$_ankra_step_tmp"
 
-  # TMPDIR lives inside the repo's "type": "module" scope; mark it CommonJS so temp scripts behave like /tmp.
-  printf '{"type":"commonjs"}\n' >"$_ankra_tmp_root/package.json"
+  # TMPDIR lives inside the repo's "type": "module" scope; an empty package.json restores /tmp module auto-detection.
+  printf '{}\n' >"$_ankra_tmp_root/package.json"
 
   export HOME="$_ankra_home"
   export TMPDIR="$_ankra_step_tmp"
