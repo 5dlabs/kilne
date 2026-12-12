@@ -118,39 +118,41 @@ it.effect(
     }),
 );
 
-it.effect("fails closed before minting when a DPoP environment uses an unencrypted http endpoint", () =>
-  Effect.gen(function* () {
-    let fetchCount = 0;
-    const httpClient = HttpClient.make((request) =>
-      Effect.sync(() => {
-        fetchCount += 1;
-        return HttpClientResponse.fromWeb(request, new Response("unexpected", { status: 500 }));
-      }),
-    );
-    const signer = ManagedRelay.ManagedRelayDpopSigner.of({
-      thumbprint: Effect.succeed("jkt-test-phone"),
-      createProof: () => Effect.succeed("proof"),
-    });
-
-    const err = yield* Effect.flip(
-      getEnvironmentNamedTalkSocketUrl(
-        makePrepared({
-          httpBaseUrl: "http://env-mobile.connect.t3.codes",
+it.effect(
+  "fails closed before minting when a DPoP environment uses an unencrypted http endpoint",
+  () =>
+    Effect.gen(function* () {
+      let fetchCount = 0;
+      const httpClient = HttpClient.make((request) =>
+        Effect.sync(() => {
+          fetchCount += 1;
+          return HttpClientResponse.fromWeb(request, new Response("unexpected", { status: 500 }));
         }),
-        VOICE_REALTIME_PATH,
-      ).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.succeed(HttpClient.HttpClient, httpClient),
-            Layer.succeed(ManagedRelay.ManagedRelayDpopSigner, signer),
-            makeRemoteAuthLayer("http://env-mobile.connect.t3.codes"),
+      );
+      const signer = ManagedRelay.ManagedRelayDpopSigner.of({
+        thumbprint: Effect.succeed("jkt-test-phone"),
+        createProof: () => Effect.succeed("proof"),
+      });
+
+      const err = yield* Effect.flip(
+        getEnvironmentNamedTalkSocketUrl(
+          makePrepared({
+            httpBaseUrl: "http://env-mobile.connect.t3.codes",
+          }),
+          VOICE_REALTIME_PATH,
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(HttpClient.HttpClient, httpClient),
+              Layer.succeed(ManagedRelay.ManagedRelayDpopSigner, signer),
+              makeRemoteAuthLayer("http://env-mobile.connect.t3.codes"),
+            ),
           ),
         ),
-      ),
-    );
-    expect(err._tag).toBe("RemoteEnvironmentAuthFetchError");
-    expect(fetchCount).toBe(0);
-  }),
+      );
+      expect(err._tag).toBe("RemoteEnvironmentAuthFetchError");
+      expect(fetchCount).toBe(0);
+    }),
 );
 
 it.effect("preserves the media ticket path for non-DPoP local desktop connections", () =>

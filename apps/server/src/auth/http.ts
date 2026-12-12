@@ -862,261 +862,180 @@ export const layer = HttpApiBuilder.group(
       )
       .handle(
         "enrollNamedTalkDevice",
-        Effect.fn("environment.auth.enrollNamedTalkDevice")(
-          function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
-            const session = yield* EnvironmentAuthenticatedPrincipal;
-            if (!session.scopes.has(AuthOrchestrationReadScope)) {
-              return yield* failEnvironmentScopeRequired(AuthOrchestrationReadScope);
-            }
-            if (!session.scopes.has(AuthOrchestrationOperateScope)) {
-              return yield* failEnvironmentScopeRequired(AuthOrchestrationOperateScope);
-            }
-            if (Option.isNone(serverConfig) || Option.isNone(secretStore)) {
-              return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_allowed");
-            }
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            const [ingress, proxyIngress] = yield* Effect.all([
-              readCloudConnectNamedTalkIngressEvidence(secretStore, managedEndpointRuntime),
-              readDevNamedTalkProxyIngressConfig(secretStore),
-            ]);
-            const admission = authorizePairedDeviceNamedTalkEnrollmentRequest({
-              config: serverConfig.value,
-              ingress,
-              proxyIngress,
-              session: {
-                sessionId: session.sessionId,
-                subject: session.subject,
-                method: session.method,
-                scopes: Array.from(session.scopes),
-                ...(session.proofKeyThumbprint
-                  ? { proofKeyThumbprint: session.proofKeyThumbprint }
-                  : {}),
-              },
-              request: {
-                remoteAddress: Option.getOrElse(request.remoteAddress, () => ""),
-                peerAddress: Option.getOrElse(request.peerAddress, () => ""),
-                headers: request.headers,
-              },
+        Effect.fn("environment.auth.enrollNamedTalkDevice")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          const session = yield* EnvironmentAuthenticatedPrincipal;
+          if (!session.scopes.has(AuthOrchestrationReadScope)) {
+            return yield* failEnvironmentScopeRequired(AuthOrchestrationReadScope);
+          }
+          if (!session.scopes.has(AuthOrchestrationOperateScope)) {
+            return yield* failEnvironmentScopeRequired(AuthOrchestrationOperateScope);
+          }
+          if (Option.isNone(serverConfig) || Option.isNone(secretStore)) {
+            return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_allowed");
+          }
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const [ingress, proxyIngress] = yield* Effect.all([
+            readCloudConnectNamedTalkIngressEvidence(secretStore, managedEndpointRuntime),
+            readDevNamedTalkProxyIngressConfig(secretStore),
+          ]);
+          const admission = authorizePairedDeviceNamedTalkEnrollmentRequest({
+            config: serverConfig.value,
+            ingress,
+            proxyIngress,
+            session: {
+              sessionId: session.sessionId,
+              subject: session.subject,
+              method: session.method,
+              scopes: Array.from(session.scopes),
+              ...(session.proofKeyThumbprint
+                ? { proofKeyThumbprint: session.proofKeyThumbprint }
+                : {}),
+            },
+            request: {
+              remoteAddress: Option.getOrElse(request.remoteAddress, () => ""),
+              peerAddress: Option.getOrElse(request.peerAddress, () => ""),
+              headers: request.headers,
+            },
+          });
+          if (!admission.allowed) {
+            yield* Effect.logWarning("Paired Named Talk enrollment rejected", {
+              environmentId: sessions.environmentId,
+              subject: session.subject,
+              sessionMethod: session.method,
+              reason: admission.reason,
             });
-            if (!admission.allowed) {
-              yield* Effect.logWarning("Paired Named Talk enrollment rejected", {
-                environmentId: sessions.environmentId,
-                subject: session.subject,
-                sessionMethod: session.method,
-                reason: admission.reason,
-              });
+            return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_allowed");
+          }
+
+          let verifiedThumbprint: string;
+          if (session.method === "dpop-access-token") {
+            if (!session.proofKeyThumbprint) {
               return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_allowed");
             }
-
-            let verifiedThumbprint: string;
-            if (session.method === "dpop-access-token") {
-              if (!session.proofKeyThumbprint) {
-                return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_allowed");
-              }
-              verifiedThumbprint = session.proofKeyThumbprint;
-            } else {
-              const rawAuthorization = request.headers.authorization ?? "";
-              const bearerToken = rawAuthorization.startsWith("Bearer ")
-                ? rawAuthorization.slice("Bearer ".length).trim()
-                : "";
-              if (!bearerToken) {
-                return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_allowed");
-              }
-              verifiedThumbprint = yield* verifyRequestDpopProof({
-                request,
-                expectedAccessToken: bearerToken,
-              }).pipe(
-                Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
-                  appendDpopChallengeHeader.pipe(
-                    Effect.andThen(
-                      failEnvironmentAuthInvalid(
-                        "invalid_credential",
-                        EnvironmentAuth.serverAuthDpopFailureReason(error),
-                      ),
+            verifiedThumbprint = session.proofKeyThumbprint;
+          } else {
+            const rawAuthorization = request.headers.authorization ?? "";
+            const bearerToken = rawAuthorization.startsWith("Bearer ")
+              ? rawAuthorization.slice("Bearer ".length).trim()
+              : "";
+            if (!bearerToken) {
+              return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_allowed");
+            }
+            verifiedThumbprint = yield* verifyRequestDpopProof({
+              request,
+              expectedAccessToken: bearerToken,
+            }).pipe(
+              Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
+                appendDpopChallengeHeader.pipe(
+                  Effect.andThen(
+                    failEnvironmentAuthInvalid(
+                      "invalid_credential",
+                      EnvironmentAuth.serverAuthDpopFailureReason(error),
                     ),
                   ),
                 ),
-                Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
-                  failEnvironmentInternal("named_talk_enrollment_failed", error),
-                ),
+              ),
+              Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+                failEnvironmentInternal("named_talk_enrollment_failed", error),
+              ),
+            );
+          }
+
+          const store = secretStore.value;
+          return yield* withNamedTalkSessionLock(
+            store,
+            session.sessionId,
+            Effect.gen(function* () {
+              const [activeSessions, grantState, preApprovalState, pendingState, nowMs] =
+                yield* Effect.all([
+                  sessions
+                    .listActive()
+                    .pipe(
+                      Effect.catch((error) =>
+                        failEnvironmentInternal("named_talk_enrollment_failed", error),
+                      ),
+                    ),
+                  readDevNamedTalkPairedGrantState(store, session.sessionId).pipe(
+                    Effect.catch((error) =>
+                      failEnvironmentInternal("named_talk_enrollment_failed", error),
+                    ),
+                  ),
+                  readDevNamedTalkPreApprovalState(store, session.sessionId).pipe(
+                    Effect.catch((error) =>
+                      failEnvironmentInternal("named_talk_enrollment_failed", error),
+                    ),
+                  ),
+                  readDevNamedTalkPendingEnrollmentState(store, session.sessionId).pipe(
+                    Effect.catch((error) =>
+                      failEnvironmentInternal("named_talk_enrollment_failed", error),
+                    ),
+                  ),
+                  Clock.currentTimeMillis,
+                ]);
+
+              const liveSession = activeSessions.find(
+                (entry) => entry.sessionId === session.sessionId,
               );
-            }
-
-            const store = secretStore.value;
-            return yield* withNamedTalkSessionLock(
-              store,
-              session.sessionId,
-              Effect.gen(function* () {
-                const [activeSessions, grantState, preApprovalState, pendingState, nowMs] =
-                  yield* Effect.all([
-                    sessions
-                      .listActive()
-                      .pipe(
-                        Effect.catch((error) =>
-                          failEnvironmentInternal("named_talk_enrollment_failed", error),
-                        ),
-                      ),
-                    readDevNamedTalkPairedGrantState(store, session.sessionId).pipe(
-                      Effect.catch((error) =>
-                        failEnvironmentInternal("named_talk_enrollment_failed", error),
-                      ),
-                    ),
-                    readDevNamedTalkPreApprovalState(store, session.sessionId).pipe(
-                      Effect.catch((error) =>
-                        failEnvironmentInternal("named_talk_enrollment_failed", error),
-                      ),
-                    ),
-                    readDevNamedTalkPendingEnrollmentState(store, session.sessionId).pipe(
-                      Effect.catch((error) =>
-                        failEnvironmentInternal("named_talk_enrollment_failed", error),
-                      ),
-                    ),
-                    Clock.currentTimeMillis,
-                  ]);
-
-                const liveSession = activeSessions.find(
-                  (entry) => entry.sessionId === session.sessionId,
+              if (liveSession === undefined) {
+                return yield* failEnvironmentAuthInvalid("invalid_credential");
+              }
+              if (
+                liveSession.subject !== PAIRED_NAMED_TALK_SUBJECT ||
+                !hasStrictPairedNamedTalkScopes(liveSession.scopes)
+              ) {
+                return yield* failEnvironmentOperationForbidden(
+                  "named_talk_enrollment_not_allowed",
                 );
-                if (liveSession === undefined) {
-                  return yield* failEnvironmentAuthInvalid("invalid_credential");
-                }
-                if (
-                  liveSession.subject !== PAIRED_NAMED_TALK_SUBJECT ||
-                  !hasStrictPairedNamedTalkScopes(liveSession.scopes)
-                ) {
-                  return yield* failEnvironmentOperationForbidden(
-                    "named_talk_enrollment_not_allowed",
-                  );
-                }
+              }
 
-                // Never treat corrupt grant bytes as absent (a revoked or active grant could be masked).
-                if (grantState.status === "corrupt") {
-                  return yield* failEnvironmentInternal(
-                    "named_talk_enrollment_failed",
-                    new Error("Corrupt paired Named Talk grant state."),
-                  );
-                }
-                if (preApprovalState.status === "corrupt") {
-                  yield* removeDevNamedTalkPreApprovalStrict(store, session.sessionId).pipe(
-                    Effect.catch((error) =>
-                      failEnvironmentInternal("named_talk_enrollment_failed", error),
-                    ),
-                  );
-                }
-                if (pendingState.status === "corrupt") {
-                  yield* removeDevNamedTalkPendingEnrollmentStrict(store, session.sessionId).pipe(
-                    Effect.catch((error) =>
-                      failEnvironmentInternal("named_talk_enrollment_failed", error),
-                    ),
-                  );
-                }
+              // Never treat corrupt grant bytes as absent (a revoked or active grant could be masked).
+              if (grantState.status === "corrupt") {
+                return yield* failEnvironmentInternal(
+                  "named_talk_enrollment_failed",
+                  new Error("Corrupt paired Named Talk grant state."),
+                );
+              }
+              if (preApprovalState.status === "corrupt") {
+                yield* removeDevNamedTalkPreApprovalStrict(store, session.sessionId).pipe(
+                  Effect.catch((error) =>
+                    failEnvironmentInternal("named_talk_enrollment_failed", error),
+                  ),
+                );
+              }
+              if (pendingState.status === "corrupt") {
+                yield* removeDevNamedTalkPendingEnrollmentStrict(store, session.sessionId).pipe(
+                  Effect.catch((error) =>
+                    failEnvironmentInternal("named_talk_enrollment_failed", error),
+                  ),
+                );
+              }
 
-                const existingGrant = grantState.status === "present" ? grantState.value : null;
-                const preApproval =
-                  preApprovalState.status === "present" ? preApprovalState.value : null;
-                const existingPending =
-                  pendingState.status === "present" ? pendingState.value : null;
+              const existingGrant = grantState.status === "present" ? grantState.value : null;
+              const preApproval =
+                preApprovalState.status === "present" ? preApprovalState.value : null;
+              const existingPending = pendingState.status === "present" ? pendingState.value : null;
 
-                const existingGrantNotRevoked =
-                  existingGrant !== null &&
-                  (existingGrant.revokedAt === undefined || existingGrant.revokedAt === null);
-                const existingGrantExpiresMs =
-                  existingGrant !== null ? Date.parse(existingGrant.expiresAt) : Number.NaN;
-                const existingGrantActive =
-                  existingGrantNotRevoked &&
-                  Number.isFinite(existingGrantExpiresMs) &&
-                  existingGrantExpiresMs > nowMs &&
-                  existingGrant.environmentId === sessions.environmentId &&
-                  existingGrant.sessionId === session.sessionId;
+              const existingGrantNotRevoked =
+                existingGrant !== null &&
+                (existingGrant.revokedAt === undefined || existingGrant.revokedAt === null);
+              const existingGrantExpiresMs =
+                existingGrant !== null ? Date.parse(existingGrant.expiresAt) : Number.NaN;
+              const existingGrantActive =
+                existingGrantNotRevoked &&
+                Number.isFinite(existingGrantExpiresMs) &&
+                existingGrantExpiresMs > nowMs &&
+                existingGrant.environmentId === sessions.environmentId &&
+                existingGrant.sessionId === session.sessionId;
 
-                if (
-                  existingGrantActive &&
-                  existingGrant.proofKeyThumbprint === verifiedThumbprint &&
-                  existingGrant.allowedHost === admission.allowedHost &&
-                  existingGrant.ingressMode === admission.ingressMode &&
-                  (admission.ingressMode !== "attested-https-proxy" ||
-                    existingGrant.ingressAttestationSha256 === admission.ingressAttestationSha256)
-                ) {
-                  if (preApproval !== null) {
-                    yield* removeDevNamedTalkPreApprovalStrict(store, session.sessionId).pipe(
-                      Effect.catch((error) =>
-                        failEnvironmentInternal("named_talk_enrollment_failed", error),
-                      ),
-                    );
-                  }
-                  yield* appendCredentialResponseHeaders;
-                  return {
-                    status: "enrolled" as const,
-                    host: existingGrant.allowedHost,
-                    expiresAt: DateTime.makeUnsafe(existingGrantExpiresMs),
-                  };
-                }
-
-                const preApprovalExpiresMs =
-                  preApproval !== null ? Date.parse(preApproval.expiresAt) : Number.NaN;
-                // Pre-approval is strictly single-use for initial enrollment (existingGrant === null).
-                // It must NEVER overwrite an active, revoked, or expired grant.
-                const hasValidPreApproval =
-                  existingGrant === null &&
-                  preApproval !== null &&
-                  preApproval.environmentId === sessions.environmentId &&
-                  preApproval.sessionId === session.sessionId &&
-                  Number.isFinite(preApprovalExpiresMs) &&
-                  preApprovalExpiresMs > nowMs;
-
-                if (hasValidPreApproval) {
-                  const grantExpiresMs = Math.min(
-                    nowMs + DEV_NAMED_TALK_PAIRED_GRANT_TTL_MS,
-                    liveSession.expiresAt.epochMilliseconds,
-                  );
-                  if (grantExpiresMs <= nowMs) {
-                    yield* removeDevNamedTalkPreApprovalStrict(store, session.sessionId).pipe(
-                      Effect.ignore,
-                    );
-                    return yield* failEnvironmentOperationForbidden(
-                      "named_talk_enrollment_not_allowed",
-                    );
-                  }
-                  // Consume pre-approval and any pending record BEFORE publishing the grant.
-                  yield* removeDevNamedTalkPreApprovalStrict(store, session.sessionId).pipe(
-                    Effect.catch((error) =>
-                      failEnvironmentInternal("named_talk_enrollment_failed", error),
-                    ),
-                  );
-                  if (existingPending !== null) {
-                    yield* removeDevNamedTalkPendingEnrollmentStrict(store, session.sessionId).pipe(
-                      Effect.catch((error) =>
-                        failEnvironmentInternal("named_talk_enrollment_failed", error),
-                      ),
-                    );
-                  }
-                  yield* writeDevNamedTalkPairedGrant(store, {
-                    version: 1,
-                    environmentId: sessions.environmentId,
-                    sessionId: session.sessionId,
-                    proofKeyThumbprint: verifiedThumbprint,
-                    allowedHost: admission.allowedHost,
-                    ingressMode: admission.ingressMode,
-                    ...(admission.ingressAttestationSha256
-                      ? { ingressAttestationSha256: admission.ingressAttestationSha256 }
-                      : {}),
-                    expiresAt: IsoDateTime.make(
-                      DateTime.formatIso(DateTime.makeUnsafe(grantExpiresMs)),
-                    ),
-                  }).pipe(
-                    Effect.catch((error) =>
-                      failEnvironmentInternal("named_talk_enrollment_failed", error),
-                    ),
-                  );
-                  yield* appendCredentialResponseHeaders;
-                  return {
-                    status: "enrolled" as const,
-                    host: admission.allowedHost,
-                    expiresAt: DateTime.makeUnsafe(grantExpiresMs),
-                  };
-                }
-
+              if (
+                existingGrantActive &&
+                existingGrant.proofKeyThumbprint === verifiedThumbprint &&
+                existingGrant.allowedHost === admission.allowedHost &&
+                existingGrant.ingressMode === admission.ingressMode &&
+                (admission.ingressMode !== "attested-https-proxy" ||
+                  existingGrant.ingressAttestationSha256 === admission.ingressAttestationSha256)
+              ) {
                 if (preApproval !== null) {
                   yield* removeDevNamedTalkPreApprovalStrict(store, session.sessionId).pipe(
                     Effect.catch((error) =>
@@ -1124,57 +1043,54 @@ export const layer = HttpApiBuilder.group(
                     ),
                   );
                 }
+                yield* appendCredentialResponseHeaders;
+                return {
+                  status: "enrolled" as const,
+                  host: existingGrant.allowedHost,
+                  expiresAt: DateTime.makeUnsafe(existingGrantExpiresMs),
+                };
+              }
 
-                if (args.payload.requestOwnerApproval === false) {
-                  yield* appendCredentialResponseHeaders;
-                  return { status: "not_preapproved" as const };
+              const preApprovalExpiresMs =
+                preApproval !== null ? Date.parse(preApproval.expiresAt) : Number.NaN;
+              // Pre-approval is strictly single-use for initial enrollment (existingGrant === null).
+              // It must NEVER overwrite an active, revoked, or expired grant.
+              const hasValidPreApproval =
+                existingGrant === null &&
+                preApproval !== null &&
+                preApproval.environmentId === sessions.environmentId &&
+                preApproval.sessionId === session.sessionId &&
+                Number.isFinite(preApprovalExpiresMs) &&
+                preApprovalExpiresMs > nowMs;
+
+              if (hasValidPreApproval) {
+                const grantExpiresMs = Math.min(
+                  nowMs + DEV_NAMED_TALK_PAIRED_GRANT_TTL_MS,
+                  liveSession.expiresAt.epochMilliseconds,
+                );
+                if (grantExpiresMs <= nowMs) {
+                  yield* removeDevNamedTalkPreApprovalStrict(store, session.sessionId).pipe(
+                    Effect.ignore,
+                  );
+                  return yield* failEnvironmentOperationForbidden(
+                    "named_talk_enrollment_not_allowed",
+                  );
                 }
-
-                const isKeyRotation =
-                  existingGrantActive && existingGrant.proofKeyThumbprint !== verifiedThumbprint;
-                const previousProofKeyThumbprint = isKeyRotation
-                  ? existingGrant.proofKeyThumbprint
-                  : undefined;
-
-                const existingPendingExpiresMs =
-                  existingPending !== null ? Date.parse(existingPending.expiresAt) : Number.NaN;
-                if (
-                  existingPending !== null &&
-                  Number.isFinite(existingPendingExpiresMs) &&
-                  existingPendingExpiresMs > nowMs &&
-                  existingPending.environmentId === sessions.environmentId &&
-                  existingPending.sessionId === session.sessionId &&
-                  existingPending.proofKeyThumbprint === verifiedThumbprint &&
-                  existingPending.allowedHost === admission.allowedHost &&
-                  existingPending.ingressMode === admission.ingressMode &&
-                  existingPending.isKeyRotation === isKeyRotation &&
-                  existingPending.previousProofKeyThumbprint === previousProofKeyThumbprint &&
-                  (admission.ingressMode !== "attested-https-proxy" ||
-                    existingPending.ingressAttestationSha256 === admission.ingressAttestationSha256)
-                ) {
-                  yield* appendCredentialResponseHeaders;
-                  return {
-                    status: "pending_owner_approval" as const,
-                    enrollmentId: existingPending.enrollmentId,
-                    verificationCode: existingPending.verificationCode,
-                    host: existingPending.allowedHost,
-                    expiresAt: DateTime.makeUnsafe(existingPendingExpiresMs),
-                    isKeyRotation: existingPending.isKeyRotation,
-                  };
+                // Consume pre-approval and any pending record BEFORE publishing the grant.
+                yield* removeDevNamedTalkPreApprovalStrict(store, session.sessionId).pipe(
+                  Effect.catch((error) =>
+                    failEnvironmentInternal("named_talk_enrollment_failed", error),
+                  ),
+                );
+                if (existingPending !== null) {
+                  yield* removeDevNamedTalkPendingEnrollmentStrict(store, session.sessionId).pipe(
+                    Effect.catch((error) =>
+                      failEnvironmentInternal("named_talk_enrollment_failed", error),
+                    ),
+                  );
                 }
-
-                const enrollmentId = generateNamedTalkEnrollmentId();
-                const verificationCode = deriveNamedTalkVerificationCode({
-                  environmentId: sessions.environmentId,
-                  sessionId: session.sessionId,
-                  proofKeyThumbprint: verifiedThumbprint,
-                  enrollmentId,
-                });
-                const pendingExpiresMs = nowMs + DEV_NAMED_TALK_PENDING_ENROLLMENT_TTL_MS;
-                yield* writeDevNamedTalkPendingEnrollment(store, {
+                yield* writeDevNamedTalkPairedGrant(store, {
                   version: 1,
-                  enrollmentId,
-                  verificationCode,
                   environmentId: sessions.environmentId,
                   sessionId: session.sessionId,
                   proofKeyThumbprint: verifiedThumbprint,
@@ -1183,14 +1099,9 @@ export const layer = HttpApiBuilder.group(
                   ...(admission.ingressAttestationSha256
                     ? { ingressAttestationSha256: admission.ingressAttestationSha256 }
                     : {}),
-                  createdAt: IsoDateTime.make(DateTime.formatIso(DateTime.makeUnsafe(nowMs))),
                   expiresAt: IsoDateTime.make(
-                    DateTime.formatIso(DateTime.makeUnsafe(pendingExpiresMs)),
+                    DateTime.formatIso(DateTime.makeUnsafe(grantExpiresMs)),
                   ),
-                  isKeyRotation,
-                  ...(previousProofKeyThumbprint
-                    ? { previousProofKeyThumbprint }
-                    : {}),
                 }).pipe(
                   Effect.catch((error) =>
                     failEnvironmentInternal("named_talk_enrollment_failed", error),
@@ -1198,276 +1109,346 @@ export const layer = HttpApiBuilder.group(
                 );
                 yield* appendCredentialResponseHeaders;
                 return {
-                  status: "pending_owner_approval" as const,
-                  enrollmentId,
-                  verificationCode,
+                  status: "enrolled" as const,
                   host: admission.allowedHost,
-                  expiresAt: DateTime.makeUnsafe(pendingExpiresMs),
-                  isKeyRotation,
+                  expiresAt: DateTime.makeUnsafe(grantExpiresMs),
                 };
-              }),
-            );
-          },
-        ),
+              }
+
+              if (preApproval !== null) {
+                yield* removeDevNamedTalkPreApprovalStrict(store, session.sessionId).pipe(
+                  Effect.catch((error) =>
+                    failEnvironmentInternal("named_talk_enrollment_failed", error),
+                  ),
+                );
+              }
+
+              if (args.payload.requestOwnerApproval === false) {
+                yield* appendCredentialResponseHeaders;
+                return { status: "not_preapproved" as const };
+              }
+
+              const isKeyRotation =
+                existingGrantActive && existingGrant.proofKeyThumbprint !== verifiedThumbprint;
+              const previousProofKeyThumbprint = isKeyRotation
+                ? existingGrant.proofKeyThumbprint
+                : undefined;
+
+              const existingPendingExpiresMs =
+                existingPending !== null ? Date.parse(existingPending.expiresAt) : Number.NaN;
+              if (
+                existingPending !== null &&
+                Number.isFinite(existingPendingExpiresMs) &&
+                existingPendingExpiresMs > nowMs &&
+                existingPending.environmentId === sessions.environmentId &&
+                existingPending.sessionId === session.sessionId &&
+                existingPending.proofKeyThumbprint === verifiedThumbprint &&
+                existingPending.allowedHost === admission.allowedHost &&
+                existingPending.ingressMode === admission.ingressMode &&
+                existingPending.isKeyRotation === isKeyRotation &&
+                existingPending.previousProofKeyThumbprint === previousProofKeyThumbprint &&
+                (admission.ingressMode !== "attested-https-proxy" ||
+                  existingPending.ingressAttestationSha256 === admission.ingressAttestationSha256)
+              ) {
+                yield* appendCredentialResponseHeaders;
+                return {
+                  status: "pending_owner_approval" as const,
+                  enrollmentId: existingPending.enrollmentId,
+                  verificationCode: existingPending.verificationCode,
+                  host: existingPending.allowedHost,
+                  expiresAt: DateTime.makeUnsafe(existingPendingExpiresMs),
+                  isKeyRotation: existingPending.isKeyRotation,
+                };
+              }
+
+              const enrollmentId = generateNamedTalkEnrollmentId();
+              const verificationCode = deriveNamedTalkVerificationCode({
+                environmentId: sessions.environmentId,
+                sessionId: session.sessionId,
+                proofKeyThumbprint: verifiedThumbprint,
+                enrollmentId,
+              });
+              const pendingExpiresMs = nowMs + DEV_NAMED_TALK_PENDING_ENROLLMENT_TTL_MS;
+              yield* writeDevNamedTalkPendingEnrollment(store, {
+                version: 1,
+                enrollmentId,
+                verificationCode,
+                environmentId: sessions.environmentId,
+                sessionId: session.sessionId,
+                proofKeyThumbprint: verifiedThumbprint,
+                allowedHost: admission.allowedHost,
+                ingressMode: admission.ingressMode,
+                ...(admission.ingressAttestationSha256
+                  ? { ingressAttestationSha256: admission.ingressAttestationSha256 }
+                  : {}),
+                createdAt: IsoDateTime.make(DateTime.formatIso(DateTime.makeUnsafe(nowMs))),
+                expiresAt: IsoDateTime.make(
+                  DateTime.formatIso(DateTime.makeUnsafe(pendingExpiresMs)),
+                ),
+                isKeyRotation,
+                ...(previousProofKeyThumbprint ? { previousProofKeyThumbprint } : {}),
+              }).pipe(
+                Effect.catch((error) =>
+                  failEnvironmentInternal("named_talk_enrollment_failed", error),
+                ),
+              );
+              yield* appendCredentialResponseHeaders;
+              return {
+                status: "pending_owner_approval" as const,
+                enrollmentId,
+                verificationCode,
+                host: admission.allowedHost,
+                expiresAt: DateTime.makeUnsafe(pendingExpiresMs),
+                isKeyRotation,
+              };
+            }),
+          );
+        }),
       )
       .handle(
         "listNamedTalkDevices",
-        Effect.fn("environment.auth.listNamedTalkDevices")(
-          function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
-            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
-            if (Option.isNone(serverConfig) || Option.isNone(secretStore)) {
-              return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
-            }
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            const ownerAdmission = authorizeLocalOwnerNamedTalkManagementRequest({
-              config: serverConfig.value,
-              session: {
-                subject: session.subject,
-              },
-              request: {
-                remoteAddress: Option.getOrElse(request.remoteAddress, () => ""),
-                peerAddress: Option.getOrElse(request.peerAddress, () => ""),
-                headers: request.headers,
-              },
-            });
-            if (!ownerAdmission.allowed) {
-              return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
-            }
-            const activeSessions = yield* sessions
-              .listActive()
-              .pipe(
-                Effect.catch((error) =>
-                  failEnvironmentInternal("named_talk_devices_load_failed", error),
-                ),
-              );
-            const pairedSessions = activeSessions.filter(
-              (entry) =>
-                entry.subject === PAIRED_NAMED_TALK_SUBJECT &&
-                hasStrictPairedNamedTalkScopes(entry.scopes),
+        Effect.fn("environment.auth.listNamedTalkDevices")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+          if (Option.isNone(serverConfig) || Option.isNone(secretStore)) {
+            return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
+          }
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const ownerAdmission = authorizeLocalOwnerNamedTalkManagementRequest({
+            config: serverConfig.value,
+            session: {
+              subject: session.subject,
+            },
+            request: {
+              remoteAddress: Option.getOrElse(request.remoteAddress, () => ""),
+              peerAddress: Option.getOrElse(request.peerAddress, () => ""),
+              headers: request.headers,
+            },
+          });
+          if (!ownerAdmission.allowed) {
+            return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
+          }
+          const activeSessions = yield* sessions
+            .listActive()
+            .pipe(
+              Effect.catch((error) =>
+                failEnvironmentInternal("named_talk_devices_load_failed", error),
+              ),
             );
-            const store = secretStore.value;
-            const devices: Array<AuthNamedTalkPairedDeviceState> = [];
-            for (const paired of pairedSessions) {
-              const [grant, pending, nowMs] = yield* withNamedTalkSessionLock(
-                store,
-                paired.sessionId,
-                Effect.all([
-                  readDevNamedTalkPairedGrant(secretStore, paired.sessionId),
-                  readDevNamedTalkPendingEnrollment(store, paired.sessionId),
-                  Clock.currentTimeMillis,
-                ]),
-              );
-              const validGrant =
-                grant !== null &&
-                grant.environmentId === sessions.environmentId &&
-                grant.sessionId === paired.sessionId
-                  ? grant
-                  : null;
-              const pendingExpiresMs =
-                pending !== null ? Date.parse(pending.expiresAt) : Number.NaN;
-              const validPending =
-                pending !== null &&
-                pending.environmentId === sessions.environmentId &&
-                pending.sessionId === paired.sessionId &&
-                Number.isFinite(pendingExpiresMs) &&
-                pendingExpiresMs > nowMs
-                  ? pending
-                  : null;
-              if (validGrant === null && validPending === null) {
-                continue;
-              }
-              const grantRevoked =
-                validGrant !== null &&
-                validGrant.revokedAt !== undefined &&
-                validGrant.revokedAt !== null;
-              const grantExpiresMs =
-                validGrant !== null ? Date.parse(validGrant.expiresAt) : Number.NaN;
-              const grantActive =
-                validGrant !== null &&
-                !grantRevoked &&
-                Number.isFinite(grantExpiresMs) &&
-                grantExpiresMs > nowMs;
-              const status: AuthNamedTalkPairedDeviceState["status"] = grantActive
-                ? "active"
-                : validPending !== null
-                  ? "pending_approval"
-                  : grantRevoked
-                    ? "revoked"
-                    : "expired";
-              const allowedHost = validGrant?.allowedHost ?? validPending!.allowedHost;
-              const ingressMode = validGrant?.ingressMode ?? validPending!.ingressMode;
-              devices.push({
-                sessionId: paired.sessionId,
-                status,
-                allowedHost,
-                ingressMode,
-                ...(validGrant !== null && Number.isFinite(grantExpiresMs)
-                  ? { grantExpiresAt: DateTime.makeUnsafe(grantExpiresMs) }
-                  : {}),
-                ...(validGrant?.revokedAt
-                  ? { grantRevokedAt: DateTime.makeUnsafe(validGrant.revokedAt) }
-                  : {}),
-                ...(validPending !== null
-                  ? {
-                      pendingEnrollment: {
-                        enrollmentId: validPending.enrollmentId,
-                        verificationCode: validPending.verificationCode,
-                        allowedHost: validPending.allowedHost,
-                        ingressMode: validPending.ingressMode,
-                        createdAt: DateTime.makeUnsafe(validPending.createdAt),
-                        expiresAt: DateTime.makeUnsafe(pendingExpiresMs),
-                        isKeyRotation: validPending.isKeyRotation,
-                      },
-                    }
-                  : {}),
-              });
+          const pairedSessions = activeSessions.filter(
+            (entry) =>
+              entry.subject === PAIRED_NAMED_TALK_SUBJECT &&
+              hasStrictPairedNamedTalkScopes(entry.scopes),
+          );
+          const store = secretStore.value;
+          const devices: Array<AuthNamedTalkPairedDeviceState> = [];
+          for (const paired of pairedSessions) {
+            const [grant, pending, nowMs] = yield* withNamedTalkSessionLock(
+              store,
+              paired.sessionId,
+              Effect.all([
+                readDevNamedTalkPairedGrant(secretStore, paired.sessionId),
+                readDevNamedTalkPendingEnrollment(store, paired.sessionId),
+                Clock.currentTimeMillis,
+              ]),
+            );
+            const validGrant =
+              grant !== null &&
+              grant.environmentId === sessions.environmentId &&
+              grant.sessionId === paired.sessionId
+                ? grant
+                : null;
+            const pendingExpiresMs = pending !== null ? Date.parse(pending.expiresAt) : Number.NaN;
+            const validPending =
+              pending !== null &&
+              pending.environmentId === sessions.environmentId &&
+              pending.sessionId === paired.sessionId &&
+              Number.isFinite(pendingExpiresMs) &&
+              pendingExpiresMs > nowMs
+                ? pending
+                : null;
+            if (validGrant === null && validPending === null) {
+              continue;
             }
-            yield* appendCredentialResponseHeaders;
-            const route = temporaryTalkRoutes.activeRoute(session.sessionId);
-            return {
-              ownerAuthorized: true,
-              ...(route ? { temporaryTalkRoute: {
-                id: route.id, origin: route.origin, expiresAt: DateTime.makeUnsafe(route.expiresAt),
-              } } : {}),
-              devices,
-            };
-          },
-        ),
+            const grantRevoked =
+              validGrant !== null &&
+              validGrant.revokedAt !== undefined &&
+              validGrant.revokedAt !== null;
+            const grantExpiresMs =
+              validGrant !== null ? Date.parse(validGrant.expiresAt) : Number.NaN;
+            const grantActive =
+              validGrant !== null &&
+              !grantRevoked &&
+              Number.isFinite(grantExpiresMs) &&
+              grantExpiresMs > nowMs;
+            const status: AuthNamedTalkPairedDeviceState["status"] = grantActive
+              ? "active"
+              : validPending !== null
+                ? "pending_approval"
+                : grantRevoked
+                  ? "revoked"
+                  : "expired";
+            const allowedHost = validGrant?.allowedHost ?? validPending!.allowedHost;
+            const ingressMode = validGrant?.ingressMode ?? validPending!.ingressMode;
+            devices.push({
+              sessionId: paired.sessionId,
+              status,
+              allowedHost,
+              ingressMode,
+              ...(validGrant !== null && Number.isFinite(grantExpiresMs)
+                ? { grantExpiresAt: DateTime.makeUnsafe(grantExpiresMs) }
+                : {}),
+              ...(validGrant?.revokedAt
+                ? { grantRevokedAt: DateTime.makeUnsafe(validGrant.revokedAt) }
+                : {}),
+              ...(validPending !== null
+                ? {
+                    pendingEnrollment: {
+                      enrollmentId: validPending.enrollmentId,
+                      verificationCode: validPending.verificationCode,
+                      allowedHost: validPending.allowedHost,
+                      ingressMode: validPending.ingressMode,
+                      createdAt: DateTime.makeUnsafe(validPending.createdAt),
+                      expiresAt: DateTime.makeUnsafe(pendingExpiresMs),
+                      isKeyRotation: validPending.isKeyRotation,
+                    },
+                  }
+                : {}),
+            });
+          }
+          yield* appendCredentialResponseHeaders;
+          const route = temporaryTalkRoutes.activeRoute(session.sessionId);
+          return {
+            ownerAuthorized: true,
+            ...(route
+              ? {
+                  temporaryTalkRoute: {
+                    id: route.id,
+                    origin: route.origin,
+                    expiresAt: DateTime.makeUnsafe(route.expiresAt),
+                  },
+                }
+              : {}),
+            devices,
+          };
+        }),
       )
       .handle(
         "approveNamedTalkDevice",
-        Effect.fn("environment.auth.approveNamedTalkDevice")(
-          function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
-            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
-            if (Option.isNone(serverConfig) || Option.isNone(secretStore)) {
-              return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
-            }
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            const ownerAdmission = authorizeLocalOwnerNamedTalkManagementRequest({
-              config: serverConfig.value,
-              session: {
-                subject: session.subject,
-              },
-              request: {
-                remoteAddress: Option.getOrElse(request.remoteAddress, () => ""),
-                peerAddress: Option.getOrElse(request.peerAddress, () => ""),
-                headers: request.headers,
-              },
-            });
-            if (!ownerAdmission.allowed) {
-              return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
-            }
-            const store = secretStore.value;
-            return yield* withNamedTalkSessionLock(
-              store,
-              args.payload.sessionId,
-              Effect.gen(function* () {
-                const [activeSessions, pendingState, grantState, nowMs] = yield* Effect.all([
-                  sessions
-                    .listActive()
-                    .pipe(
-                      Effect.catch((error) =>
-                        failEnvironmentInternal("named_talk_device_update_failed", error),
-                      ),
-                    ),
-                  readDevNamedTalkPendingEnrollmentState(store, args.payload.sessionId).pipe(
+        Effect.fn("environment.auth.approveNamedTalkDevice")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+          if (Option.isNone(serverConfig) || Option.isNone(secretStore)) {
+            return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
+          }
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const ownerAdmission = authorizeLocalOwnerNamedTalkManagementRequest({
+            config: serverConfig.value,
+            session: {
+              subject: session.subject,
+            },
+            request: {
+              remoteAddress: Option.getOrElse(request.remoteAddress, () => ""),
+              peerAddress: Option.getOrElse(request.peerAddress, () => ""),
+              headers: request.headers,
+            },
+          });
+          if (!ownerAdmission.allowed) {
+            return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
+          }
+          const store = secretStore.value;
+          return yield* withNamedTalkSessionLock(
+            store,
+            args.payload.sessionId,
+            Effect.gen(function* () {
+              const [activeSessions, pendingState, grantState, nowMs] = yield* Effect.all([
+                sessions
+                  .listActive()
+                  .pipe(
                     Effect.catch((error) =>
                       failEnvironmentInternal("named_talk_device_update_failed", error),
                     ),
                   ),
-                  readDevNamedTalkPairedGrantState(store, args.payload.sessionId).pipe(
-                    Effect.catch((error) =>
-                      failEnvironmentInternal("named_talk_device_update_failed", error),
-                    ),
+                readDevNamedTalkPendingEnrollmentState(store, args.payload.sessionId).pipe(
+                  Effect.catch((error) =>
+                    failEnvironmentInternal("named_talk_device_update_failed", error),
                   ),
-                  Clock.currentTimeMillis,
-                ]);
-                const targetSession = activeSessions.find(
-                  (entry) => entry.sessionId === args.payload.sessionId,
+                ),
+                readDevNamedTalkPairedGrantState(store, args.payload.sessionId).pipe(
+                  Effect.catch((error) =>
+                    failEnvironmentInternal("named_talk_device_update_failed", error),
+                  ),
+                ),
+                Clock.currentTimeMillis,
+              ]);
+              const targetSession = activeSessions.find(
+                (entry) => entry.sessionId === args.payload.sessionId,
+              );
+              if (
+                targetSession === undefined ||
+                targetSession.subject !== PAIRED_NAMED_TALK_SUBJECT ||
+                !hasStrictPairedNamedTalkScopes(targetSession.scopes)
+              ) {
+                return yield* failEnvironmentOperationForbidden(
+                  "named_talk_enrollment_not_allowed",
                 );
+              }
+              if (grantState.status === "corrupt") {
+                return yield* failEnvironmentInternal(
+                  "named_talk_device_update_failed",
+                  new Error("Corrupt paired Named Talk grant state."),
+                );
+              }
+              if (pendingState.status === "corrupt") {
+                yield* removeDevNamedTalkPendingEnrollmentStrict(
+                  store,
+                  targetSession.sessionId,
+                ).pipe(Effect.ignore);
+                return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_found");
+              }
+              const pending = pendingState.status === "present" ? pendingState.value : null;
+              const pendingExpiresMs =
+                pending !== null ? Date.parse(pending.expiresAt) : Number.NaN;
+              if (
+                pending === null ||
+                pending.enrollmentId !== args.payload.enrollmentId ||
+                pending.environmentId !== sessions.environmentId ||
+                pending.sessionId !== args.payload.sessionId ||
+                !Number.isFinite(pendingExpiresMs) ||
+                pendingExpiresMs <= nowMs
+              ) {
                 if (
-                  targetSession === undefined ||
-                  targetSession.subject !== PAIRED_NAMED_TALK_SUBJECT ||
-                  !hasStrictPairedNamedTalkScopes(targetSession.scopes)
+                  pending !== null &&
+                  (!Number.isFinite(pendingExpiresMs) || pendingExpiresMs <= nowMs)
                 ) {
-                  return yield* failEnvironmentOperationForbidden(
-                    "named_talk_enrollment_not_allowed",
-                  );
+                  yield* removeDevNamedTalkPendingEnrollmentStrict(
+                    store,
+                    targetSession.sessionId,
+                  ).pipe(Effect.ignore);
                 }
-                if (grantState.status === "corrupt") {
-                  return yield* failEnvironmentInternal(
-                    "named_talk_device_update_failed",
-                    new Error("Corrupt paired Named Talk grant state."),
-                  );
-                }
-                if (pendingState.status === "corrupt") {
-                  yield* removeDevNamedTalkPendingEnrollmentStrict(store, targetSession.sessionId).pipe(
-                    Effect.ignore,
-                  );
-                  return yield* failEnvironmentOperationForbidden(
-                    "named_talk_enrollment_not_found",
-                  );
-                }
-                const pending = pendingState.status === "present" ? pendingState.value : null;
-                const pendingExpiresMs =
-                  pending !== null ? Date.parse(pending.expiresAt) : Number.NaN;
+                return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_found");
+              }
+
+              const existingGrant = grantState.status === "present" ? grantState.value : null;
+              const existingGrantNotRevoked =
+                existingGrant !== null &&
+                (existingGrant.revokedAt === undefined || existingGrant.revokedAt === null);
+              const existingGrantExpiresMs =
+                existingGrant !== null ? Date.parse(existingGrant.expiresAt) : Number.NaN;
+              const existingGrantActive =
+                existingGrantNotRevoked &&
+                Number.isFinite(existingGrantExpiresMs) &&
+                existingGrantExpiresMs > nowMs &&
+                existingGrant.environmentId === sessions.environmentId &&
+                existingGrant.sessionId === targetSession.sessionId;
+
+              // Validate rotation / non-rotation transition against the current grant state.
+              if (pending.isKeyRotation) {
                 if (
-                  pending === null ||
-                  pending.enrollmentId !== args.payload.enrollmentId ||
-                  pending.environmentId !== sessions.environmentId ||
-                  pending.sessionId !== args.payload.sessionId ||
-                  !Number.isFinite(pendingExpiresMs) ||
-                  pendingExpiresMs <= nowMs
+                  !existingGrantActive ||
+                  (pending.previousProofKeyThumbprint !== undefined &&
+                    existingGrant.proofKeyThumbprint !== pending.previousProofKeyThumbprint)
                 ) {
-                  if (
-                    pending !== null &&
-                    (!Number.isFinite(pendingExpiresMs) || pendingExpiresMs <= nowMs)
-                  ) {
-                    yield* removeDevNamedTalkPendingEnrollmentStrict(
-                      store,
-                      targetSession.sessionId,
-                    ).pipe(Effect.ignore);
-                  }
-                  return yield* failEnvironmentOperationForbidden(
-                    "named_talk_enrollment_not_found",
-                  );
-                }
-
-                const existingGrant = grantState.status === "present" ? grantState.value : null;
-                const existingGrantNotRevoked =
-                  existingGrant !== null &&
-                  (existingGrant.revokedAt === undefined || existingGrant.revokedAt === null);
-                const existingGrantExpiresMs =
-                  existingGrant !== null ? Date.parse(existingGrant.expiresAt) : Number.NaN;
-                const existingGrantActive =
-                  existingGrantNotRevoked &&
-                  Number.isFinite(existingGrantExpiresMs) &&
-                  existingGrantExpiresMs > nowMs &&
-                  existingGrant.environmentId === sessions.environmentId &&
-                  existingGrant.sessionId === targetSession.sessionId;
-
-                // Validate rotation / non-rotation transition against the current grant state.
-                if (pending.isKeyRotation) {
-                  if (
-                    !existingGrantActive ||
-                    (pending.previousProofKeyThumbprint !== undefined &&
-                      existingGrant.proofKeyThumbprint !== pending.previousProofKeyThumbprint)
-                  ) {
-                    yield* removeDevNamedTalkPendingEnrollmentStrict(
-                      store,
-                      targetSession.sessionId,
-                    ).pipe(Effect.ignore);
-                    return yield* failEnvironmentOperationForbidden(
-                      "named_talk_enrollment_not_found",
-                    );
-                  }
-                } else if (
-                  existingGrantActive &&
-                  existingGrant.proofKeyThumbprint !== pending.proofKeyThumbprint
-                ) {
-                  // A non-rotation pending enrollment must never silently rotate an active key.
                   yield* removeDevNamedTalkPendingEnrollmentStrict(
                     store,
                     targetSession.sessionId,
@@ -1476,100 +1457,105 @@ export const layer = HttpApiBuilder.group(
                     "named_talk_enrollment_not_found",
                   );
                 }
-
-                const grantExpiresMs = Math.min(
-                  nowMs + DEV_NAMED_TALK_PAIRED_GRANT_TTL_MS,
-                  targetSession.expiresAt.epochMilliseconds,
-                );
-                if (grantExpiresMs <= nowMs) {
-                  return yield* failEnvironmentOperationForbidden(
-                    "named_talk_enrollment_not_allowed",
-                  );
-                }
-
-                // Consume the pending enrollment & any pre-approval BEFORE writing the grant.
+              } else if (
+                existingGrantActive &&
+                existingGrant.proofKeyThumbprint !== pending.proofKeyThumbprint
+              ) {
+                // A non-rotation pending enrollment must never silently rotate an active key.
                 yield* removeDevNamedTalkPendingEnrollmentStrict(
                   store,
                   targetSession.sessionId,
-                ).pipe(
-                  Effect.catch((error) =>
-                    failEnvironmentInternal("named_talk_device_update_failed", error),
-                  ),
+                ).pipe(Effect.ignore);
+                return yield* failEnvironmentOperationForbidden("named_talk_enrollment_not_found");
+              }
+
+              const grantExpiresMs = Math.min(
+                nowMs + DEV_NAMED_TALK_PAIRED_GRANT_TTL_MS,
+                targetSession.expiresAt.epochMilliseconds,
+              );
+              if (grantExpiresMs <= nowMs) {
+                return yield* failEnvironmentOperationForbidden(
+                  "named_talk_enrollment_not_allowed",
                 );
-                yield* removeDevNamedTalkPreApprovalStrict(store, targetSession.sessionId).pipe(
-                  Effect.catch((error) =>
-                    failEnvironmentInternal("named_talk_device_update_failed", error),
-                  ),
-                );
-                yield* writeDevNamedTalkPairedGrant(store, {
-                  version: 1,
-                  environmentId: sessions.environmentId,
-                  sessionId: targetSession.sessionId,
-                  proofKeyThumbprint: pending.proofKeyThumbprint,
-                  allowedHost: pending.allowedHost,
-                  ingressMode: pending.ingressMode,
-                  ...(pending.ingressAttestationSha256
-                    ? { ingressAttestationSha256: pending.ingressAttestationSha256 }
-                    : {}),
-                  expiresAt: IsoDateTime.make(
-                    DateTime.formatIso(DateTime.makeUnsafe(grantExpiresMs)),
-                  ),
-                }).pipe(
-                  Effect.catch((error) =>
-                    failEnvironmentInternal("named_talk_device_update_failed", error),
-                  ),
-                );
-                yield* appendCredentialResponseHeaders;
-                return {
-                  approved: true as const,
-                  sessionId: targetSession.sessionId,
-                  allowedHost: pending.allowedHost,
-                  ingressMode: pending.ingressMode,
-                  expiresAt: DateTime.makeUnsafe(grantExpiresMs),
-                };
-              }),
-            );
-          },
-        ),
+              }
+
+              // Consume the pending enrollment & any pre-approval BEFORE writing the grant.
+              yield* removeDevNamedTalkPendingEnrollmentStrict(store, targetSession.sessionId).pipe(
+                Effect.catch((error) =>
+                  failEnvironmentInternal("named_talk_device_update_failed", error),
+                ),
+              );
+              yield* removeDevNamedTalkPreApprovalStrict(store, targetSession.sessionId).pipe(
+                Effect.catch((error) =>
+                  failEnvironmentInternal("named_talk_device_update_failed", error),
+                ),
+              );
+              yield* writeDevNamedTalkPairedGrant(store, {
+                version: 1,
+                environmentId: sessions.environmentId,
+                sessionId: targetSession.sessionId,
+                proofKeyThumbprint: pending.proofKeyThumbprint,
+                allowedHost: pending.allowedHost,
+                ingressMode: pending.ingressMode,
+                ...(pending.ingressAttestationSha256
+                  ? { ingressAttestationSha256: pending.ingressAttestationSha256 }
+                  : {}),
+                expiresAt: IsoDateTime.make(
+                  DateTime.formatIso(DateTime.makeUnsafe(grantExpiresMs)),
+                ),
+              }).pipe(
+                Effect.catch((error) =>
+                  failEnvironmentInternal("named_talk_device_update_failed", error),
+                ),
+              );
+              yield* appendCredentialResponseHeaders;
+              return {
+                approved: true as const,
+                sessionId: targetSession.sessionId,
+                allowedHost: pending.allowedHost,
+                ingressMode: pending.ingressMode,
+                expiresAt: DateTime.makeUnsafe(grantExpiresMs),
+              };
+            }),
+          );
+        }),
       )
       .handle(
         "revokeNamedTalkDevice",
-        Effect.fn("environment.auth.revokeNamedTalkDevice")(
-          function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
-            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
-            if (Option.isNone(serverConfig) || Option.isNone(secretStore)) {
-              return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
-            }
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            const ownerAdmission = authorizeLocalOwnerNamedTalkManagementRequest({
-              config: serverConfig.value,
-              session: {
-                subject: session.subject,
-              },
-              request: {
-                remoteAddress: Option.getOrElse(request.remoteAddress, () => ""),
-                peerAddress: Option.getOrElse(request.peerAddress, () => ""),
-                headers: request.headers,
-              },
-            });
-            if (!ownerAdmission.allowed) {
-              return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
-            }
-            const nowMs = yield* Clock.currentTimeMillis;
-            const revoked = yield* revokeDevNamedTalkStateForSession(
-              secretStore.value,
-              args.payload.sessionId,
-              IsoDateTime.make(DateTime.formatIso(DateTime.makeUnsafe(nowMs))),
-            ).pipe(
-              Effect.catch((error) =>
-                failEnvironmentInternal("named_talk_device_update_failed", error),
-              ),
-            );
-            yield* appendCredentialResponseHeaders;
-            return { revoked };
-          },
-        ),
+        Effect.fn("environment.auth.revokeNamedTalkDevice")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+          if (Option.isNone(serverConfig) || Option.isNone(secretStore)) {
+            return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
+          }
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const ownerAdmission = authorizeLocalOwnerNamedTalkManagementRequest({
+            config: serverConfig.value,
+            session: {
+              subject: session.subject,
+            },
+            request: {
+              remoteAddress: Option.getOrElse(request.remoteAddress, () => ""),
+              peerAddress: Option.getOrElse(request.peerAddress, () => ""),
+              headers: request.headers,
+            },
+          });
+          if (!ownerAdmission.allowed) {
+            return yield* failEnvironmentOperationForbidden("named_talk_management_not_allowed");
+          }
+          const nowMs = yield* Clock.currentTimeMillis;
+          const revoked = yield* revokeDevNamedTalkStateForSession(
+            secretStore.value,
+            args.payload.sessionId,
+            IsoDateTime.make(DateTime.formatIso(DateTime.makeUnsafe(nowMs))),
+          ).pipe(
+            Effect.catch((error) =>
+              failEnvironmentInternal("named_talk_device_update_failed", error),
+            ),
+          );
+          yield* appendCredentialResponseHeaders;
+          return { revoked };
+        }),
       );
   }),
 );

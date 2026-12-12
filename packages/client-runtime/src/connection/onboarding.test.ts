@@ -693,9 +693,7 @@ describe("connection onboarding", () => {
         );
 
         expect(registration.credential.token).toBe("bearer-token");
-        const enrollCall = calls.find((call) =>
-          call.url.endsWith("/api/auth/named-talk/enroll"),
-        );
+        const enrollCall = calls.find((call) => call.url.endsWith("/api/auth/named-talk/enroll"));
         expect(enrollCall).toBeDefined();
         expect(enrollCall?.init.method).toBe("POST");
         const headers = new Headers(enrollCall?.init.headers);

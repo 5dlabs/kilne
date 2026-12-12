@@ -701,7 +701,7 @@ function SuperbotPopoutContent({
   });
   const canAutoStartTalk = onStart !== undefined || canSendDefaultText;
   const voiceAlreadyActive =
-    snapshot !== null && snapshot.phase !== "ended" && snapshot.phase !== "error";
+    snapshot !== null && snapshot.phase !== "ended" && snapshot.phase !== "failed";
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Automatically starts listening once per explicit Open Superbot action so Superbot opens ready to hear the user.
   useEffect(() => {

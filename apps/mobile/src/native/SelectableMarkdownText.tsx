@@ -16,11 +16,13 @@ export type {
   SelectableMarkdownSkill,
 } from "./SelectableMarkdownText.types";
 
-type EnrichedMarkdownComponent =
-  typeof import("./EnrichedMarkdownText").MobileEnrichedMarkdownText;
+type EnrichedMarkdownComponent = typeof import("./EnrichedMarkdownText").MobileEnrichedMarkdownText;
 
 const NativeEnrichedMarkdownText: EnrichedMarkdownComponent | null = (() => {
-  if (isExpoGoRuntime() || !hasTurboModule("EnrichedMarkdownParser", { fallbackWhenUnshimmed: true })) {
+  if (
+    isExpoGoRuntime() ||
+    !hasTurboModule("EnrichedMarkdownParser", { fallbackWhenUnshimmed: true })
+  ) {
     return null;
   }
   try {

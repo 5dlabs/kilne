@@ -380,7 +380,10 @@ describe("Superbot independent T3 harness/model selection", () => {
     const projectAlpha = ProjectId.make("project-alpha");
     const superAlpha = ThreadId.make("thread-super-alpha");
     const threads = [
-      { ...threadFixture({ id: THREAD_SUPER, title: "Deleted Global" }), deletedAt: "2026-12-01T00:00:00.000Z" },
+      {
+        ...threadFixture({ id: THREAD_SUPER, title: "Deleted Global" }),
+        deletedAt: "2026-12-01T00:00:00.000Z",
+      },
       threadFixture({ id: THREAD_LEGACY, title: "Legacy Router" }),
       threadFixture({ id: superAlpha, title: "Superbot · Alpha" }),
       threadFixture({ id: THREAD_TASK_1, title: "Build API" }),
@@ -422,7 +425,10 @@ describe("Superbot independent T3 harness/model selection", () => {
     const deadAlpha = ThreadId.make("superbot:project:dead-alpha");
     const liveBeta = ThreadId.make("superbot:project:live-beta");
     const threads = [
-      { ...threadFixture({ id: THREAD_SUPER, title: "Deleted Global" }), deletedAt: "2026-12-01T00:00:00.000Z" },
+      {
+        ...threadFixture({ id: THREAD_SUPER, title: "Deleted Global" }),
+        deletedAt: "2026-12-01T00:00:00.000Z",
+      },
       threadFixture({ id: liveBeta, title: "Superbot · Beta" }),
       threadFixture({ id: THREAD_TASK_1, title: "Build API" }),
     ];
@@ -499,7 +505,10 @@ describe("resolveScopedSuperbotProjectId", () => {
 
   it("falls back to the first live per-project Superbot when projectId is null and no live global exists", () => {
     const threads = [
-      { ...threadFixture({ id: THREAD_SUPER, title: "Deleted Global" }), deletedAt: "2026-12-01T00:00:00.000Z" },
+      {
+        ...threadFixture({ id: THREAD_SUPER, title: "Deleted Global" }),
+        deletedAt: "2026-12-01T00:00:00.000Z",
+      },
       threadFixture({ id: SUPER_B, title: "Superbot · B" }),
     ];
     expect(
@@ -547,4 +556,3 @@ describe("resolveProjectIdForSuperbotThread", () => {
     expect(resolveProjectIdForSuperbotThread({ settings: null, threadId: SUPER_A })).toBeNull();
   });
 });
-

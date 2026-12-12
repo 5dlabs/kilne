@@ -1,8 +1,8 @@
-import * as NodeFSP from "node:fs/promises";
 import type { ComputerSpaceTarget } from "@t3tools/contracts";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -21,9 +21,9 @@ export class ComputerSpaceTargetResolver extends Context.Service<
   }
 >()("t3/computer/ComputerSpaceTargetResolver") {}
 
-export const MANUAL_TARGET_ID = "manual";
+const MANUAL_TARGET_ID = "manual";
 /** Hyprland's output name on a virtio-gpu guest. */
-export const DEFAULT_DISPLAY_ID = "Virtual-1";
+const DEFAULT_DISPLAY_ID = "Virtual-1";
 /** Default loopback origin when T3 Server runs inside an operator-provisioned Omarchy VM. */
 export const DEFAULT_OPERATOR_LOOPBACK_ORIGIN = "http://127.0.0.1:3211";
 
@@ -104,11 +104,10 @@ const envConfig = Config.all({
 });
 
 const readTokenFile = Effect.fn("ComputerSpaceTargetResolver.readTokenFile")(function* (
+  fs: FileSystem.FileSystem,
   filePath: string,
 ) {
-  const raw = yield* Effect.tryPromise(() => NodeFSP.readFile(filePath, "utf8")).pipe(
-    Effect.catchCause(() => Effect.succeed("")),
-  );
+  const raw = yield* fs.readFileString(filePath).pipe(Effect.catchCause(() => Effect.succeed("")));
   const trimmed = raw.trim();
   return trimmed.length > 0 ? Option.some(Redacted.make(trimmed)) : Option.none();
 });
@@ -117,6 +116,7 @@ const readTokenFile = Effect.fn("ComputerSpaceTargetResolver.readTokenFile")(fun
 export const layerFromEnv = Layer.effect(
   ComputerSpaceTargetResolver,
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
     const config = yield* envConfig.pipe(
       Effect.orElseSucceed(() => ({
         url: Option.none<string>(),
@@ -129,11 +129,9 @@ export const layerFromEnv = Layer.effect(
       })),
     );
 
-    const hasOperatorIdentity = Option.isSome(config.namespace) && Option.isSome(config.spaceName);
-
     const resolveToken = Effect.gen(function* () {
       if (Option.isSome(config.tokenFile) && config.tokenFile.value.trim().length > 0) {
-        const fromFile = yield* readTokenFile(config.tokenFile.value.trim());
+        const fromFile = yield* readTokenFile(fs, config.tokenFile.value.trim());
         if (Option.isSome(fromFile)) return fromFile;
       }
       return config.token;
@@ -143,10 +141,12 @@ export const layerFromEnv = Layer.effect(
       const token = yield* resolveToken;
       if (Option.isNone(token)) return Option.none();
 
-      if (hasOperatorIdentity) {
+      const namespace = Option.getOrUndefined(config.namespace);
+      const spaceName = Option.getOrUndefined(config.spaceName);
+      if (namespace !== undefined && spaceName !== undefined) {
         return makeOperatorTarget({
-          namespace: config.namespace.value,
-          spaceName: config.spaceName.value,
+          namespace,
+          spaceName,
           token: token.value,
           url: Option.getOrUndefined(config.url),
           label: Option.getOrUndefined(config.label),
@@ -173,9 +173,6 @@ export const layerFromEnv = Layer.effect(
     return ComputerSpaceTargetResolver.of({ resolve });
   }),
 );
-
-/** Alias preserved for callers wired during Phase 1 manual configuration. */
-export const layerManualFromEnv = layerFromEnv;
 
 export const layerStatic = (resolved: Option.Option<ResolvedComputerSpaceTarget>) =>
   Layer.succeed(

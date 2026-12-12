@@ -4,9 +4,13 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("react-native", () => ({
-  View: ({ children, accessibilityLabel }: { children?: ReactNode; accessibilityLabel?: string }) => (
-    <div aria-label={accessibilityLabel}>{children}</div>
-  ),
+  View: ({
+    children,
+    accessibilityLabel,
+  }: {
+    children?: ReactNode;
+    accessibilityLabel?: string;
+  }) => <div aria-label={accessibilityLabel}>{children}</div>,
   Pressable: ({
     children,
     accessibilityLabel,
@@ -228,8 +232,7 @@ function findButton(container: HTMLElement, textOrLabel: string): HTMLButtonElem
   const buttons = [...container.querySelectorAll("button")];
   const match = buttons.find(
     (btn) =>
-      btn.getAttribute("aria-label") === textOrLabel ||
-      btn.textContent?.includes(textOrLabel),
+      btn.getAttribute("aria-label") === textOrLabel || btn.textContent?.includes(textOrLabel),
   );
   if (!match) {
     throw new Error(

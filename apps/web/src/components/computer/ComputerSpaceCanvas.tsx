@@ -59,6 +59,61 @@ function isImageDataSource(source: ComputerSpaceDecodedFrame["source"]): source 
   );
 }
 
+function drawDecodedFrameToCanvas(
+  canvas: HTMLCanvasElement | null,
+  scratchCanvasRef: { current: HTMLCanvasElement | null },
+  hasDrawnFrameRef: { current: boolean },
+  frame: ComputerSpaceDecodedFrame,
+): void {
+  try {
+    if (!canvas) return;
+    if (canvas.width <= 1 || canvas.height <= 1) {
+      const rect = canvas.getBoundingClientRect();
+      const ownerWin = canvas.ownerDocument.defaultView;
+      const dpr = Math.max(1, ownerWin?.devicePixelRatio ?? 1);
+      canvas.width = Math.min(
+        MAX_BACKING_DIMENSION,
+        Math.max(1, Math.round((rect.width > 0 ? rect.width : frame.width) * dpr)),
+      );
+      canvas.height = Math.min(
+        MAX_BACKING_DIMENSION,
+        Math.max(1, Math.round((rect.height > 0 ? rect.height : frame.height) * dpr)),
+      );
+    }
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    if (isImageDataSource(frame.source)) {
+      const ownerDoc = canvas.ownerDocument;
+      let scratch = scratchCanvasRef.current;
+      if (scratch === null || scratch.ownerDocument !== ownerDoc) {
+        scratch = ownerDoc.createElement("canvas");
+        scratchCanvasRef.current = scratch;
+      }
+      if (scratch.width !== frame.width || scratch.height !== frame.height) {
+        scratch.width = frame.width;
+        scratch.height = frame.height;
+      }
+      const scratchCtx = scratch.getContext("2d");
+      if (scratchCtx) {
+        scratchCtx.putImageData(frame.source, 0, 0);
+        ctx.drawImage(scratch, 0, 0, canvas.width, canvas.height);
+      }
+    } else {
+      ctx.drawImage(frame.source, 0, 0, canvas.width, canvas.height);
+    }
+
+    hasDrawnFrameRef.current = true;
+  } finally {
+    // Immediately release VideoFrame / ImageBitmap resources to avoid WebCodecs stalls.
+    frame.close?.();
+  }
+}
+
 export function ComputerSpaceCanvas({
   ref,
   resolution,
@@ -146,54 +201,7 @@ export function ComputerSpaceCanvas({
   );
 
   const drawFrame = useStableCallback((frame: ComputerSpaceDecodedFrame) => {
-    try {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      if (canvas.width <= 1 || canvas.height <= 1) {
-        const rect = canvas.getBoundingClientRect();
-        const ownerWin = canvas.ownerDocument.defaultView;
-        const dpr = Math.max(1, ownerWin?.devicePixelRatio ?? 1);
-        canvas.width = Math.min(
-          MAX_BACKING_DIMENSION,
-          Math.max(1, Math.round((rect.width > 0 ? rect.width : frame.width) * dpr)),
-        );
-        canvas.height = Math.min(
-          MAX_BACKING_DIMENSION,
-          Math.max(1, Math.round((rect.height > 0 ? rect.height : frame.height) * dpr)),
-        );
-      }
-
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-
-      if (isImageDataSource(frame.source)) {
-        const ownerDoc = canvas.ownerDocument;
-        let scratch = scratchCanvasRef.current;
-        if (scratch === null || scratch.ownerDocument !== ownerDoc) {
-          scratch = ownerDoc.createElement("canvas");
-          scratchCanvasRef.current = scratch;
-        }
-        if (scratch.width !== frame.width || scratch.height !== frame.height) {
-          scratch.width = frame.width;
-          scratch.height = frame.height;
-        }
-        const scratchCtx = scratch.getContext("2d");
-        if (scratchCtx) {
-          scratchCtx.putImageData(frame.source, 0, 0);
-          ctx.drawImage(scratch, 0, 0, canvas.width, canvas.height);
-        }
-      } else {
-        ctx.drawImage(frame.source, 0, 0, canvas.width, canvas.height);
-      }
-
-      hasDrawnFrameRef.current = true;
-    } finally {
-      // Immediately release VideoFrame / ImageBitmap resources to avoid WebCodecs stalls.
-      frame.close?.();
-    }
+    drawDecodedFrameToCanvas(canvasRef.current, scratchCanvasRef, hasDrawnFrameRef, frame);
   });
 
   const clear = useStableCallback(() => {

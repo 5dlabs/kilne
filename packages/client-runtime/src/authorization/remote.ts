@@ -187,11 +187,10 @@ export const enrollRemoteNamedTalkDevice = Effect.fn(
         authorization: `Bearer ${input.bearerToken}`,
         dpop: input.dpopProof,
       },
-      payload: {
-        ...(input.requestOwnerApproval !== undefined
+      payload:
+        input.requestOwnerApproval !== undefined
           ? { requestOwnerApproval: input.requestOwnerApproval }
-          : {}),
-      },
+          : {},
     }),
   );
 });

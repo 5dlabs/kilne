@@ -22,9 +22,8 @@ function getRequireNativeView(): unknown {
 
 function getTurboModuleGetter(): ((name: string) => unknown) | null {
   try {
-    const registry = (
-      ReactNative as { readonly TurboModuleRegistry?: { readonly get?: unknown } }
-    ).TurboModuleRegistry;
+    const registry = (ReactNative as { readonly TurboModuleRegistry?: { readonly get?: unknown } })
+      .TurboModuleRegistry;
     return typeof registry?.get === "function"
       ? (name: string) => (registry.get as (moduleName: string) => unknown)(name)
       : null;

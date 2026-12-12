@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/namespace-node-imports, t3code/no-global-process-runtime -- pre-existing dev-only temporary ingress on main */
 /** @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalFetch:off */
 // Node owns the actual socket and child handles so expiry can close them even without an active
 // request fiber. The public-side probe never carries credentials.

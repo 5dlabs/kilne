@@ -82,7 +82,11 @@ function environmentIdCandidatePaths(
   ];
 }
 
-function resolveSocketDir(baseDir: string, explicitT3Home: boolean, env: NodeJS.ProcessEnv): string {
+function resolveSocketDir(
+  baseDir: string,
+  explicitT3Home: boolean,
+  env: NodeJS.ProcessEnv,
+): string {
   const configured = env.T3_DEV_NAMED_TALK_SOCKET_DIR?.trim();
   if (configured && NodePath.isAbsolute(configured)) {
     return configured;
@@ -199,7 +203,10 @@ export function startSupervisedNamedTalkWorker(
 
   const writeSupervisorLog = (message: string) => {
     try {
-      NodeFS.writeSync(logFd, `${JSON.stringify({ ts: new Date().toISOString(), supervisor: message })}\n`);
+      NodeFS.writeSync(
+        logFd,
+        `${JSON.stringify({ ts: new Date().toISOString(), supervisor: message })}\n`,
+      );
     } catch {
       // Ignore log write errors if fd closed during shutdown.
     }

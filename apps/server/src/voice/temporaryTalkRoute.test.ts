@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/namespace-node-imports -- pre-existing dev-only temporary ingress test on main */
 /** @effect-diagnostics nodeBuiltinImport:off globalFetch:off */
 import { createHash } from "node:crypto";
 import { createServer, request } from "node:http";

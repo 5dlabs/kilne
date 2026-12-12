@@ -38,7 +38,6 @@ import {
   stopMobileTalk,
   useMobileTalk,
   useMobileTalkPresentation,
-  type MobileTalkRetryOverride,
 } from "./mobileTalkSession";
 import { SuperbotFullScreenExperience } from "./SuperbotFullScreenExperience";
 import { SuperbotOpenGlyph } from "./SuperbotOpenGlyph";
@@ -373,13 +372,13 @@ export function ComposerTalkButton(props: {
       superbotModelSelection !== null;
 
     const launch = canStartTalk
-      ? (override?: MobileTalkRetryOverride) => {
-          const talkTarget = override?.target ?? {
+      ? () => {
+          const talkTarget = {
             environmentId: superbotThread.environmentId,
             threadId: superbotThread.id,
             modelSelection: superbotModelSelection,
           };
-          const resolvedTitle = override?.targetTitle ?? (superbotThread.title || "Kilne");
+          const resolvedTitle = superbotThread.title || "Kilne";
           ensureMobileTalkSession({
             target: talkTarget,
             targetTitle: resolvedTitle,

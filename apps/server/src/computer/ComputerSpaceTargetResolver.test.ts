@@ -1,18 +1,17 @@
-import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 
 import {
   ComputerSpaceTargetResolver,
   DEFAULT_OPERATOR_LOOPBACK_ORIGIN,
   layerFromEnv,
-  layerManualFromEnv,
   makeManualTarget,
   makeOperatorTarget,
   parseSpaceOrigin,
@@ -23,7 +22,10 @@ const TOKEN = "space-token-must-stay-server-side";
 const resolveWith = (env: Record<string, string>) =>
   ComputerSpaceTargetResolver.use((resolver) => resolver.resolve).pipe(
     Effect.provide(
-      layerManualFromEnv.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))),
+      layerFromEnv.pipe(
+        Layer.provide(NodeServices.layer),
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+      ),
     ),
   );
 
@@ -73,49 +75,45 @@ describe("ComputerSpaceTargetResolver", () => {
     "resolves an operator target on loopback from namespace, space name, and token file",
     () =>
       Effect.gen(function* () {
-        const dir = yield* Effect.promise(() =>
-          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-cs-token-")),
-        );
-        const tokenPath = NodePath.join(dir, "env-token");
-        yield* Effect.ensuring(
-          Effect.gen(function* () {
-            yield* Effect.promise(() => NodeFSP.writeFile(tokenPath, `${TOKEN}\n`, "utf8"));
-            const resolved = yield* ComputerSpaceTargetResolver.use(
-              (resolver) => resolver.resolve,
-            ).pipe(
-              Effect.provide(
-                layerFromEnv.pipe(
-                  Layer.provide(
-                    ConfigProvider.layer(
-                      ConfigProvider.fromEnv({
-                        env: {
-                          T3CODE_COMPUTER_SPACE_NAMESPACE: "omarchy-spaces",
-                          T3CODE_COMPUTER_SPACE_NAME: "omarchy-dev-01",
-                          T3CODE_COMPUTER_SPACE_LABEL: "Omarchy Dev 01",
-                          T3CODE_COMPUTER_SPACE_TOKEN_FILE: tokenPath,
-                        },
-                      }),
-                    ),
-                  ),
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cs-token-" });
+        const tokenPath = path.join(dir, "env-token");
+        yield* fs.writeFileString(tokenPath, `${TOKEN}\n`);
+        const resolved = yield* ComputerSpaceTargetResolver.use(
+          (resolver) => resolver.resolve,
+        ).pipe(
+          Effect.provide(
+            layerFromEnv.pipe(
+              Layer.provide(NodeServices.layer),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: {
+                      T3CODE_COMPUTER_SPACE_NAMESPACE: "omarchy-spaces",
+                      T3CODE_COMPUTER_SPACE_NAME: "omarchy-dev-01",
+                      T3CODE_COMPUTER_SPACE_LABEL: "Omarchy Dev 01",
+                      T3CODE_COMPUTER_SPACE_TOKEN_FILE: tokenPath,
+                    },
+                  }),
                 ),
               ),
-            );
-            const value = Option.getOrThrow(resolved);
-            expect(value.target).toEqual({
-              kind: "operator",
-              id: "omarchy-spaces/omarchy-dev-01",
-              label: "Omarchy Dev 01",
-              origin: DEFAULT_OPERATOR_LOOPBACK_ORIGIN,
-              displayId: "Virtual-1",
-              namespace: "omarchy-spaces",
-              spaceName: "omarchy-dev-01",
-            });
-            expect(Redacted.value(value.token)).toBe(TOKEN);
-            expect(JSON.stringify(value)).not.toContain(TOKEN);
-          }),
-          Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
+            ),
+          ),
         );
-      }),
+        const value = Option.getOrThrow(resolved);
+        expect(value.target).toEqual({
+          kind: "operator",
+          id: "omarchy-spaces/omarchy-dev-01",
+          label: "Omarchy Dev 01",
+          origin: DEFAULT_OPERATOR_LOOPBACK_ORIGIN,
+          displayId: "Virtual-1",
+          namespace: "omarchy-spaces",
+          spaceName: "omarchy-dev-01",
+        });
+        expect(Redacted.value(value.token)).toBe(TOKEN);
+        expect(JSON.stringify(value)).not.toContain(TOKEN);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("is unconfigured without both the url and the token", () =>

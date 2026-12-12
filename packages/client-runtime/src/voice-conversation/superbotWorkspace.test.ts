@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type ModelSelection,
 } from "@t3tools/contracts";
@@ -35,10 +36,8 @@ function makeThread(
     runtime: null,
     lineage: {
       parentThreadId: null,
-      rootThreadId: null,
-      depth: 0,
-      delegatedByRunId: null,
-      spawnedBySubagentId: null,
+      rootThreadId: ThreadId.make(id),
+      relationshipToParent: null,
       sideChat: false,
     },
     ...overrides,
@@ -62,17 +61,38 @@ describe("resolveSuperbotThreads", () => {
     const running = makeThread("thread-running", {
       title: "Running build",
       updatedAt: "2026-11-27T08:00:00.000Z",
-      runtime: { status: "running", activeRunId: "run-1", providerName: "codex", lastError: null },
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-1"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-11-27T08:00:00.000Z",
+      },
     });
     const waiting = makeThread("thread-waiting", {
       title: "Needs approval",
       updatedAt: "2026-11-27T07:00:00.000Z",
-      runtime: { status: "waiting", activeRunId: "run-2", providerName: "codex", lastError: null },
+      runtime: {
+        status: "waiting",
+        activeRunId: RunId.make("run-2"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-11-27T07:00:00.000Z",
+      },
     });
     const starting = makeThread("thread-starting", {
       title: "Starting worker",
       updatedAt: "2026-11-27T06:00:00.000Z",
-      runtime: { status: "starting", activeRunId: "run-3", providerName: "codex", lastError: null },
+      runtime: {
+        status: "starting",
+        activeRunId: RunId.make("run-3"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-11-27T06:00:00.000Z",
+      },
     });
     const archived = makeThread("thread-archived", {
       archivedAt: "2026-11-27T12:00:00.000Z",
@@ -81,9 +101,7 @@ describe("resolveSuperbotThreads", () => {
       lineage: {
         parentThreadId: ThreadId.make("thread-running"),
         rootThreadId: ThreadId.make("thread-running"),
-        depth: 1,
-        delegatedByRunId: null,
-        spawnedBySubagentId: null,
+        relationshipToParent: null,
         sideChat: true,
       },
     });
@@ -124,7 +142,14 @@ describe("summarizeWatchedThreadProgress", () => {
   it("reports waiting when pending requests exist", () => {
     const thread = makeThread("thread-1", {
       updatedAt: "2026-11-27T10:03:00.000Z",
-      runtime: { status: "running", activeRunId: "run-1", providerName: "claude", lastError: null },
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-1"),
+        providerInstanceId: ProviderInstanceId.make("claude"),
+        providerName: "claude",
+        lastError: null,
+        updatedAt: "2026-11-27T10:03:00.000Z",
+      },
     });
     const summary = summarizeWatchedThreadProgress({
       thread,
@@ -144,7 +169,14 @@ describe("summarizeWatchedThreadProgress", () => {
   it("extracts a clean latest assistant snippet while running", () => {
     const thread = makeThread("thread-1", {
       updatedAt: "2026-11-27T10:04:40.000Z",
-      runtime: { status: "running", activeRunId: "run-1", providerName: "codex", lastError: null },
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-1"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-11-27T08:00:00.000Z",
+      },
     });
     const summary = summarizeWatchedThreadProgress({
       thread,
@@ -176,8 +208,10 @@ describe("summarizeWatchedThreadProgress", () => {
       runtime: {
         status: "failed",
         activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
         providerName: "codex",
         lastError: "Provider timed out.",
+        updatedAt: "2026-11-27T10:00:00.000Z",
       },
     });
     const summary = summarizeWatchedThreadProgress({ thread, nowMs });

@@ -908,7 +908,6 @@ it("records exact producer interruption reasons and bounds DiagnosticTrace capac
   expect(sinkEvents.filter((stage) => stage === "diagnostics_truncated")).toHaveLength(1);
 });
 
-
 it("keeps follow-up segment decoding backward compatible and carries currentActivity when present", () => {
   const legacy = `${FOLLOWUP_MARKER}${JSON.stringify({
     turnId: "turn-legacy",
@@ -944,15 +943,23 @@ it("keeps follow-up segment decoding backward compatible and carries currentActi
 it("tells the follow-up narrator to name currentActivity when present and not invent a step when it is absent", () => {
   const followup = geminiNarratorConnectConfig("followup");
   expect(followup.config.systemInstruction).toBe(GEMINI_FOLLOWUP_INSTRUCTION);
-  expect(followup.config.systemInstruction).toContain("When currentActivity is present, it is the actual current step; you must name that step");
+  expect(followup.config.systemInstruction).toContain(
+    "When currentActivity is present, it is the actual current step; you must name that step",
+  );
   expect(followup.config.systemInstruction).toContain(
     "Got it, I'll check the error logs right after I finish applying the changes.",
   );
-  expect(followup.config.systemInstruction).toContain("When currentActivity is absent, do not claim any specific activity");
+  expect(followup.config.systemInstruction).toContain(
+    "When currentActivity is absent, do not claim any specific activity",
+  );
   expect(followup.config.systemInstruction).toContain("Got it, I'll get to that next.");
-  expect(followup.config.systemInstruction).toContain("Never claim the previous request is finished");
+  expect(followup.config.systemInstruction).toContain(
+    "Never claim the previous request is finished",
+  );
   expect(followup.config.systemInstruction).toContain("never fabricate progress");
-  expect(followup.config.systemInstruction).toContain("never mention internal queues, tools, or handoffs");
+  expect(followup.config.systemInstruction).toContain(
+    "never mention internal queues, tools, or handoffs",
+  );
   expect(followup.config.systemInstruction).not.toContain("right after I finish this");
 });
 
@@ -1088,7 +1095,9 @@ it("suppresses Gemini Live Google boilerplate while allowing legitimate replies 
         sendRealtimeInput() {
           queueMicrotask(() => {
             callbacks.onmessage(audio(3));
-            callbacks.onmessage({ serverContent: { outputTranscription: { text: "I heard you." } } });
+            callbacks.onmessage({
+              serverContent: { outputTranscription: { text: "I heard you." } },
+            });
             callbacks.onmessage({ serverContent: { generationComplete: true } });
           });
         },

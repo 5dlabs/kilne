@@ -245,12 +245,8 @@ export const AuthWebSocketTicketResult = Schema.Struct({
 export type AuthWebSocketTicketResult = typeof AuthWebSocketTicketResult.Type;
 
 /**
- * Media routes share a ticket across requests; RPC uses a separate ticket; Named Talk off-LAN
- * upgrades use a dedicated short-lived, proof-bound, environment/session-bound, atomic single-use
- * ticket (`voice-named-talk`).
- * Use a path segment so the DPoP mint proof covers it; `htu` excludes query parameters,
- * which could be stripped to change the ticket's use.
- * Older clients mint at the bare path and receive tickets valid for legacy rpc/media only.
+ * Path-segmented WS ticket uses (`rpc`, `media`, or single-use `voice-named-talk`) so DPoP `htu`
+ * covers the use without relying on strippable query parameters.
  */
 export const AuthWebSocketTicketUse = Schema.Literals(["rpc", "media", "voice-named-talk"]);
 export type AuthWebSocketTicketUse = typeof AuthWebSocketTicketUse.Type;

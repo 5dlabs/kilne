@@ -240,8 +240,7 @@ export function summarizeWatchedThreadProgress(input: {
   } else if (phase === "waiting") {
     headline = assistantSnippet ?? "Waiting for your input.";
   } else if (phase === "queued") {
-    headline =
-      queuedCount > 1 ? `${queuedCount} turns queued to run.` : "Queued to start next.";
+    headline = queuedCount > 1 ? `${queuedCount} turns queued to run.` : "Queued to start next.";
   } else if (assistantSnippet) {
     headline = assistantSnippet;
   } else if (phase === "completed") {

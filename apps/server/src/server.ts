@@ -862,9 +862,7 @@ const layerMakeRoutes = Layer.mergeAll(
     GuestHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
-    ComputerSpaceRoutes.routeLayer.pipe(
-      Layer.provide(ComputerSpaceTargetResolver.layerManualFromEnv),
-    ),
+    ComputerSpaceRoutes.routeLayer.pipe(Layer.provide(ComputerSpaceTargetResolver.layerFromEnv)),
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     speechStreamRouteLayer,

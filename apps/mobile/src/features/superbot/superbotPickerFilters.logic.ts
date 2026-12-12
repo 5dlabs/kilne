@@ -266,9 +266,7 @@ export function filterSuperbotPickerThreads<T extends SuperbotFilterableThread>(
 }): FilteredSuperbotPickerResult<T> {
   const normalizedQuery = (input.searchQuery ?? "").trim().toLowerCase();
   const hasActiveFilters =
-    input.statusFilter !== null ||
-    input.projectFilterKey !== null ||
-    normalizedQuery.length > 0;
+    input.statusFilter !== null || input.projectFilterKey !== null || normalizedQuery.length > 0;
 
   const filtered = input.threads.filter((thread) => {
     if (input.statusFilter !== null && resolveSuperbotThreadStatus(thread) !== input.statusFilter) {
@@ -281,7 +279,8 @@ export function filterSuperbotPickerThreads<T extends SuperbotFilterableThread>(
     if (normalizedQuery.length > 0) {
       const projectName = input.projectNameByKey?.get(projectKey) ?? "";
       const envLabel = input.environmentLabelById?.get(thread.environmentId) ?? "";
-      const haystack = `${thread.title} ${projectName} ${envLabel} ${thread.providerInstanceId}`.toLowerCase();
+      const haystack =
+        `${thread.title} ${projectName} ${envLabel} ${thread.providerInstanceId}`.toLowerCase();
       if (!haystack.includes(normalizedQuery)) {
         return false;
       }
@@ -292,7 +291,9 @@ export function filterSuperbotPickerThreads<T extends SuperbotFilterableThread>(
   const selectedKey = input.selectedKey ?? null;
   const selectedExists =
     selectedKey !== null &&
-    input.threads.some((thread) => scopedThreadKey(thread.environmentId, thread.id) === selectedKey);
+    input.threads.some(
+      (thread) => scopedThreadKey(thread.environmentId, thread.id) === selectedKey,
+    );
   const selectedVisible =
     selectedKey !== null &&
     filtered.some((thread) => scopedThreadKey(thread.environmentId, thread.id) === selectedKey);

@@ -236,11 +236,11 @@ function emitComputerPane(): void {
   for (const listener of computerPaneListeners) listener();
 }
 
-export function getSuperbotComputerPaneState(): SuperbotComputerPaneState {
+function getSuperbotComputerPaneState(): SuperbotComputerPaneState {
   return computerPaneState;
 }
 
-export function subscribeSuperbotComputerPane(listener: () => void): () => void {
+function subscribeSuperbotComputerPane(listener: () => void): () => void {
   computerPaneListeners.add(listener);
   return () => {
     computerPaneListeners.delete(listener);
@@ -253,12 +253,6 @@ export function useSuperbotComputerPane(): SuperbotComputerPaneState {
     getSuperbotComputerPaneState,
     getSuperbotComputerPaneState,
   );
-}
-
-export function setSuperbotComputerPaneOpen(open: boolean): void {
-  if (computerPaneState.open === open) return;
-  computerPaneState = { ...computerPaneState, open };
-  emitComputerPane();
 }
 
 export function toggleSuperbotComputerPane(): void {
