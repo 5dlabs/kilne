@@ -132,6 +132,8 @@ import {
   type ProviderOperateAccess,
   resolveRemoteOperateAccess,
   resolveSelectedProviderEnvironmentId,
+  shouldAdoptManagedCodexAfterEnable,
+  withManagedCodexSetup,
 } from "./ProviderSettingsPanel.logic";
 
 function providerInstanceName(instance: ProviderInstanceConfig): string {
@@ -590,6 +592,7 @@ export function EnvironmentProviderSettings({
     ReadonlySet<ProviderInstanceId>
   >(() => new Set());
   const autoAuthTokenRef = useRef(0);
+  const adoptedManagedCodexTokenRef = useRef<number | null>(null);
   const [autoAuthRequest, setAutoAuthRequest] = useState<{
     readonly instanceId: ProviderInstanceId;
     readonly token: number;
@@ -855,10 +858,25 @@ export function EnvironmentProviderSettings({
   const autoAuthLiveProvider = autoAuthRequest
     ? serverProviders.find((candidate) => candidate.instanceId === autoAuthRequest.instanceId)
     : undefined;
+  const autoAuthRow = autoAuthRequest
+    ? rows.find((row) => row.instanceId === autoAuthRequest.instanceId)
+    : undefined;
+  const autoAuthInstance: ProviderInstanceConfig | undefined = autoAuthRow
+    ? (autoAuthRow.explicitInstance ?? { driver: autoAuthRow.driver })
+    : undefined;
+  const adoptManagedCodex =
+    !readOnly &&
+    autoAuthRequest !== null &&
+    autoAuthInstance !== undefined &&
+    shouldAdoptManagedCodexAfterEnable({
+      instance: autoAuthInstance,
+      liveProvider: autoAuthLiveProvider,
+    });
   const shouldDisarmAutoAuth =
     autoAuthRequest !== null &&
     autoAuthLiveProvider !== undefined &&
     autoAuthLiveProvider.enabled &&
+    !adoptManagedCodex &&
     ((autoAuthLiveProvider.status === "ready" &&
       autoAuthLiveProvider.auth.status === "authenticated") ||
       (autoAuthLiveProvider.status === "error" &&
@@ -919,6 +937,24 @@ export function EnvironmentProviderSettings({
       }
     },
   );
+
+  const adoptManagedCodexInstance = useStableCallback(
+    (token: number, instanceId: ProviderInstanceId, instance: ProviderInstanceConfig) => {
+      if (adoptedManagedCodexTokenRef.current === token) return;
+      adoptedManagedCodexTokenRef.current = token;
+      toastManager.add({
+        type: "info",
+        title: `Codex isn't installed on ${environmentLabel}. Kilne will download and manage it.`,
+      });
+      void enableInstance(instanceId, withManagedCodexSetup(instance));
+    },
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switches a newly enabled Codex instance without a CLI binary into Kilne-managed mode so install and OAuth start automatically
+  useEffect(() => {
+    if (!adoptManagedCodex || !autoAuthRequest || !autoAuthInstance) return;
+    adoptManagedCodexInstance(autoAuthRequest.token, autoAuthRequest.instanceId, autoAuthInstance);
+  }, [adoptManagedCodex, adoptManagedCodexInstance, autoAuthInstance, autoAuthRequest]);
 
   const deleteInstance = useStableCallback(
     async (
