@@ -1,5 +1,6 @@
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { mFallback, msg } from "gt-i18n";
 
 export type VirtualMachinePresetId = "small" | "standard" | "large";
 
@@ -12,9 +13,27 @@ export interface VirtualMachinePreset {
 }
 
 export const VIRTUAL_MACHINE_PRESETS: ReadonlyArray<VirtualMachinePreset> = [
-  { id: "small", label: "Small", specSummary: "2 vCPU · 4 GiB", cores: 2, memoryGiB: 4 },
-  { id: "standard", label: "Standard", specSummary: "4 vCPU · 8 GiB", cores: 4, memoryGiB: 8 },
-  { id: "large", label: "Large", specSummary: "8 vCPU · 16 GiB", cores: 8, memoryGiB: 16 },
+  {
+    id: "small",
+    label: mFallback(msg("Small")),
+    specSummary: "2 vCPU · 4 GiB",
+    cores: 2,
+    memoryGiB: 4,
+  },
+  {
+    id: "standard",
+    label: mFallback(msg("Standard")),
+    specSummary: "4 vCPU · 8 GiB",
+    cores: 4,
+    memoryGiB: 8,
+  },
+  {
+    id: "large",
+    label: mFallback(msg("Large")),
+    specSummary: "8 vCPU · 16 GiB",
+    cores: 8,
+    memoryGiB: 16,
+  },
 ];
 
 export type VirtualMachineProvisioningPhase =
@@ -115,19 +134,19 @@ export function parseVirtualMachineProvisioningInput(input: {
 export function formatVirtualMachinePhaseLabel(phase: VirtualMachineProvisioningPhase): string {
   switch (phase) {
     case "pending":
-      return "Submitting OmarchySpace request…";
+      return mFallback(msg("Submitting OmarchySpace request…"));
     case "provisioning":
-      return "Creating OmarchySpace CR and secrets…";
+      return mFallback(msg("Creating OmarchySpace CR and secrets…"));
     case "booting":
-      return "Booting Omarchy KubeVirt VM…";
+      return mFallback(msg("Booting Omarchy KubeVirt VM…"));
     case "starting_services":
-      return "Starting T3 Server and Cua desktop…";
+      return mFallback(msg("Starting T3 Server and Cua desktop…"));
     case "pairing":
-      return "Pairing new environment…";
+      return mFallback(msg("Pairing new environment…"));
     case "ready":
-      return "Virtual machine ready.";
+      return mFallback(msg("Virtual machine ready."));
     case "failed":
-      return "Virtual machine provisioning failed.";
+      return mFallback(msg("Virtual machine provisioning failed."));
   }
 }
 
@@ -232,14 +251,16 @@ function formatHttpFailure(status: number, body: unknown, operation: "create" | 
   const detail = readErrorMessage(body);
   if (detail) return detail;
   if (status === 401 || status === 403) {
-    return "Provisioning controller rejected the credentials.";
+    return mFallback(msg("Provisioning controller rejected the credentials."));
   }
   if (status === 404 || status === 501) {
-    return "Provisioning controller endpoint (/v1/environments) is not available at this URL.";
+    return mFallback(
+      msg("Provisioning controller endpoint (/v1/environments) is not available at this URL."),
+    );
   }
   return operation === "create"
-    ? `Provisioning controller returned HTTP ${status}.`
-    : `Failed to check virtual machine status (HTTP ${status}).`;
+    ? mFallback(msg`Provisioning controller returned HTTP ${{ status }}.`)
+    : mFallback(msg`Failed to check virtual machine status (HTTP ${{ status }}).`);
 }
 
 export async function provisionVirtualMachine(

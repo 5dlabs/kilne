@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Dev-runner supervises the local LiveKit Named Talk worker process directly outside Effect Clock.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Dev-runner supervises the local LiveKit Named Talk worker process directly outside Effect Clock.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -82,7 +82,11 @@ function environmentIdCandidatePaths(
   ];
 }
 
-function resolveSocketDir(baseDir: string, explicitT3Home: boolean, env: NodeJS.ProcessEnv): string {
+function resolveSocketDir(
+  baseDir: string,
+  explicitT3Home: boolean,
+  env: NodeJS.ProcessEnv,
+): string {
   const configured = env.T3_DEV_NAMED_TALK_SOCKET_DIR?.trim();
   if (configured && NodePath.isAbsolute(configured)) {
     return configured;
@@ -199,7 +203,10 @@ export function startSupervisedNamedTalkWorker(
 
   const writeSupervisorLog = (message: string) => {
     try {
-      NodeFS.writeSync(logFd, `${JSON.stringify({ ts: new Date().toISOString(), supervisor: message })}\n`);
+      NodeFS.writeSync(
+        logFd,
+        `${JSON.stringify({ ts: new Date().toISOString(), supervisor: message })}\n`,
+      );
     } catch {
       // Ignore log write errors if fd closed during shutdown.
     }
@@ -231,7 +238,7 @@ export function startSupervisedNamedTalkWorker(
         `worker exited (code=${String(code)}, signal=${String(signal)}); restarting in ${String(delayMs)}ms`,
       );
       options?.onRestart?.({ code, signal, delayMs });
-      // @effect-diagnostics-next-line globalTimers:off -- Plain Node dev supervisor restart timer.
+      // oxlint-disable-next-line effecttsgo/global-timers -- Plain Node dev supervisor restart timer.
       restartTimer = setTimeout(() => {
         restartTimer = null;
         launch();
@@ -265,7 +272,7 @@ export function startSupervisedNamedTalkWorker(
             resolve();
           };
           child.once("exit", finish);
-          // @effect-diagnostics-next-line globalTimers:off -- Plain Node dev supervisor shutdown timeout.
+          // oxlint-disable-next-line effecttsgo/global-timers -- Plain Node dev supervisor shutdown timeout.
           const killTimer = setTimeout(() => {
             try {
               child.kill("SIGKILL");

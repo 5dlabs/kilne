@@ -58,9 +58,11 @@ const replayVoiceTask = (mode: "standard" | "realtime") =>
       const cwd = yield* checkpointWorkspace("voice-router-turn");
       const fs = yield* FileSystem.FileSystem;
       const recorded = yield* fs.readFileString(NodeURL.fileURLToPath(variant.transcriptFile));
-      // The recording was made with the bare prompt; a spoken turn is sent marked as spoken.
+      // The recording was made with the bare prompt and T3 Code clientInfo; align both with Kilne + spoken brief.
       const rewritten = yield* decodeProviderReplayNdjson(
-        recorded.replaceAll(SIMPLE_PROMPT, JSON.stringify(providerTurn(mode)).slice(1, -1)),
+        recorded
+          .replaceAll('"name":"T3 Code","title":"T3 Code"', '"name":"Kilne","title":"Kilne"')
+          .replaceAll(SIMPLE_PROMPT, JSON.stringify(providerTurn(mode)).slice(1, -1)),
       );
       const transcript = yield* CodexOrchestratorReplayHarness.decodeTranscript(
         materializeReplayTranscriptWorkspace(

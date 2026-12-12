@@ -1,3 +1,5 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { T, msg, useGT } from "gt-react-native";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -37,30 +39,41 @@ import { useRemoteConnections } from "../../state/use-remote-environment-registr
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { CloudEnvironmentRows } from "./CloudEnvironmentRows";
-import { autoConnectReport, devAutoConnectAttemptAtom } from "./devAutoConnect";
+import {
+  autoConnectReport,
+  devAutoConnectAttemptAtom,
+  pairingLinksAllowed,
+} from "./devAutoConnect";
+import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
+import { m } from "../../i18n/messages";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;
   readonly pairingUrl?: string;
   readonly autoConnect?: string;
   readonly routeFor?: EnvironmentId;
+  /** A linked machine this app chose to pair with; its details come from app state, never the link. */
+  readonly linked?: string;
 };
 
 export function ConnectionsNewRouteScreen({
   route,
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
-  // Dev-only prefill prevents production links from supplying an attacker-chosen host and token.
-  const routePairingUrl = __DEV__ ? (params.pairingUrl?.trim() ?? "") : "";
+  // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
+  const routePairingUrl = pairingLinksAllowed() ? (params.pairingUrl?.trim() ?? "") : "";
+  const known = useAtomValue(linkedEnvironmentPrefillAtom);
+  const linked = known !== null && known.environmentId === params.linked ? known : null;
   // A new prefill link replaces whatever the form held.
   return (
     <PairingForm
-      key={routePairingUrl}
+      key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
       routePairingUrl={routePairingUrl}
-      routeFor={params.routeFor}
+      routeFor={params.routeFor ?? linked?.environmentId}
+      linked={linked}
     />
   );
 }
@@ -68,16 +81,19 @@ export function ConnectionsNewRouteScreen({
 function PairingForm({
   routePairingUrl,
   routeFor,
+  linked,
 }: {
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
+  readonly linked: { readonly label: string; readonly host: string | null } | null;
 }) {
+  const gt = useGT();
   const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
     useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
-  const [hostInput, setHostInput] = useState(initialPairing.host);
+  const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -92,6 +108,14 @@ function PairingForm({
   const pairingConnectionError = submitError ?? autoConnect.error;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const screenFocused = useIsFocused();
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records unmount so a pairing that settles after this form is gone does not update or navigate
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [scannerLocked, setScannerLocked] = useState(false);
   // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
@@ -106,7 +130,13 @@ function PairingForm({
   };
 
   const handleHostChange = (value: string) => {
-    setHostInput(value);
+    const pairing = parsePairingUrl(value);
+    if (pairing.code) {
+      setHostInput(pairing.host);
+      setCodeInput(pairing.code);
+    } else {
+      setHostInput(value);
+    }
     clearError();
   };
 
@@ -123,11 +153,11 @@ function PairingForm({
     }
     if (permission.canAskAgain) return;
     Dialog.alert(
-      "Camera access needed",
-      "Camera access was denied for this app. Open Settings to enable it.",
+      gt`Camera access needed`,
+      gt`Camera access was denied for this app. Open Settings to enable it.`,
       [
-        { text: "Cancel", style: "cancel" },
-        { text: "Open Settings", onPress: () => void Linking.openSettings() },
+        { text: gt`Cancel`, style: "cancel" },
+        { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
       ],
     );
   };
@@ -150,8 +180,10 @@ function PairingForm({
     } catch (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Dialog.alert(
-        "Invalid QR code",
-        error instanceof Error ? error.message : "Scanned QR code was not recognized.",
+        gt`Invalid QR code`,
+        error instanceof Error
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : gt`Scanned QR code was not recognized.`,
       );
       setTimeout(() => {
         setScannerLocked(false);
@@ -166,8 +198,10 @@ function PairingForm({
     setIsSubmitting(true);
     onChangeConnectionPairingUrl(pairingUrl);
     const outcome = await onConnectPress(pairingUrl, routeFor);
+    if (!mountedRef.current) return;
     setIsSubmitting(false);
     setSubmitError(outcome.error);
+    if (!navigation.isFocused()) return;
     void Haptics.notificationAsync(
       outcome.ok
         ? Haptics.NotificationFeedbackType.Success
@@ -186,10 +220,12 @@ function PairingForm({
 
   return (
     <SettingsScreen
-      title="Add environment"
+      title={linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`}
       actions={[
         {
-          accessibilityLabel: connecting ? "Connecting" : "Add environment",
+          accessibilityLabel: connecting
+            ? gt({ context: "connection status" })`Connecting`
+            : gt`Add environment`,
           loading: connecting,
           icon: "checkmark",
           tintColor: headerIconColor,
@@ -203,13 +239,14 @@ function PairingForm({
       <ScrollView
         nestedScrollEnabled
         contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className="flex-1"
-        contentInset={{ bottom: Math.max(insets.bottom, 18) + 18 }}
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 4,
+          paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
         <View collapsable={false} className="gap-6.5">
@@ -222,7 +259,9 @@ function PairingForm({
           />
 
           <View collapsable={false} className="gap-2">
-            <Text className="px-4 text-sm font-t3-medium text-foreground-muted">Or enter it</Text>
+            <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+              <T>Or enter it</T>
+            </Text>
             <View
               collapsable={false}
               className={cn(
@@ -231,7 +270,7 @@ function PairingForm({
               )}
             >
               <PairingInputRow
-                label="Address"
+                label={gt`Address`}
                 keyboardType="url"
                 placeholder="192.168.1.100:3773"
                 value={hostInput}
@@ -239,8 +278,8 @@ function PairingForm({
               />
               <View className="ml-4 border-t border-border-subtle" />
               <PairingInputRow
-                label="Code"
-                placeholder="Pairing code"
+                label={gt({ context: "pairing code field" })`Code`}
+                placeholder={gt`Pairing code`}
                 returnKeyType="go"
                 value={codeInput}
                 onChangeText={handleCodeChange}
@@ -257,7 +296,9 @@ function PairingForm({
               )}
             >
               {pairingConnectionError ??
-                "For machines on your local network or tailnet. The machine keeps its own provider credentials."}
+                (linked
+                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
+                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
             </Text>
           </View>
 
@@ -289,11 +330,12 @@ function PairingScanCard(props: {
   readonly onScan: (result: { readonly data: string }) => void;
   readonly onScanPress: () => void;
 }) {
+  const gt = useGT();
   const light = useAppearancePreferences().themeAppearance === "light";
   return (
     <Pressable
       accessibilityRole={props.cameraActive ? undefined : "button"}
-      accessibilityLabel={props.cameraActive ? undefined : "Scan QR code"}
+      accessibilityLabel={props.cameraActive ? undefined : gt`Scan QR code`}
       disabled={props.cameraActive}
       onPress={props.onScanPress}
       className={cn(
@@ -358,13 +400,13 @@ function PairingScanCard(props: {
               <Text
                 className={cn("font-t3-medium text-sm", light ? "text-black/70" : "text-white/80")}
               >
-                Tap to scan
+                <T>Tap to scan</T>
               </Text>
             </>
           )}
         </View>
         <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          Scan the code from t3 pair or desktop Connections settings
+          {gt`Scan the code from ${{ command: "t3 pair" }} or desktop Connections settings`}
         </Text>
       </View>
     </Pressable>
@@ -372,6 +414,7 @@ function PairingScanCard(props: {
 }
 
 function T3ConnectSection() {
+  const gt = useGT();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const navigation = useNavigation();
   const { connectedEnvironments, onSetEnvironmentEnabled, onRemoveEnvironmentPress } =
@@ -384,7 +427,7 @@ function T3ConnectSection() {
   return (
     <View collapsable={false} className="gap-2">
       <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-        Or use the managed relay
+        <T>Or use the managed relay</T>
       </Text>
       {isSignedIn ? (
         <CloudEnvironmentRows
@@ -395,14 +438,97 @@ function T3ConnectSection() {
         />
       ) : (
         <ListRow
-          label="Sign in to Kilne Connect"
-          description="Reach your machines from anywhere, no network setup."
+          label={gt`Sign in to ${{ product: "Kilne Connect" }}`}
+          description={gt`Reach your machines from anywhere, no network setup.`}
           disabled={!isLoaded}
           onPress={() => navigation.navigate("SettingsAuth")}
         />
       )}
     </View>
   );
+}
+
+async function executeVirtualMachineProvisioning(input: {
+  readonly controllerUrl: string;
+  readonly controllerToken: string;
+  readonly vmName: string;
+  readonly preset: VirtualMachinePresetId;
+  readonly persistentWorkspace: boolean;
+  readonly routeFor: EnvironmentId | undefined;
+  readonly abortControllerRef: { current: AbortController | null };
+  readonly onChangeConnectionPairingUrl: (url: string) => void;
+  readonly onConnectPress: ReturnType<typeof useRemoteConnections>["onConnectPress"];
+  readonly setIsProvisioning: (value: boolean) => void;
+  readonly setPhase: (phase: VirtualMachineProvisioningPhase) => void;
+  readonly setStatusMessage: (message: string) => void;
+  readonly setError: (error: string | null) => void;
+  readonly onPaired: () => void;
+}): Promise<void> {
+  input.setError(null);
+  let parsed: ReturnType<typeof parseVirtualMachineProvisioningInput>;
+  try {
+    parsed = parseVirtualMachineProvisioningInput({
+      controllerUrl: input.controllerUrl,
+      controllerToken: input.controllerToken,
+      name: input.vmName,
+      preset: input.preset,
+      persistentWorkspace: input.persistentWorkspace,
+    });
+  } catch (validationError) {
+    input.setError(
+      validationError instanceof Error
+        ? validationError.message
+        : m(msg("Enter a valid provisioning configuration.")),
+    );
+    return;
+  }
+
+  input.abortControllerRef.current?.abort();
+  const controller = new AbortController();
+  input.abortControllerRef.current = controller;
+  input.setIsProvisioning(true);
+  input.setPhase("pending");
+  input.setStatusMessage(formatVirtualMachinePhaseLabel("pending"));
+
+  try {
+    const provisioned = await provisionVirtualMachine(parsed, {
+      signal: controller.signal,
+      onStatusChange: (status) => {
+        input.setPhase(status.phase);
+        input.setStatusMessage(status.message ?? formatVirtualMachinePhaseLabel(status.phase));
+      },
+    });
+    input.setPhase("pairing");
+    input.setStatusMessage(formatVirtualMachinePhaseLabel("pairing"));
+    const pairingUrl = buildPairingUrl(provisioned.hostUrl, provisioned.pairingCode);
+    input.onChangeConnectionPairingUrl(pairingUrl);
+    const outcome = await input.onConnectPress(pairingUrl, input.routeFor);
+    if (!outcome.ok) {
+      input.setError(
+        outcome.error ?? m(msg("Failed to pair with the provisioned virtual machine.")),
+      );
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      return;
+    }
+    input.setPhase("ready");
+    input.setStatusMessage(formatVirtualMachinePhaseLabel("ready"));
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    input.onPaired();
+  } catch (provisionError) {
+    if (controller.signal.aborted) return;
+    input.setPhase("failed");
+    input.setError(
+      provisionError instanceof Error
+        ? provisionError.message
+        : m(msg("Failed to provision virtual machine.")),
+    );
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+  } finally {
+    if (input.abortControllerRef.current === controller) {
+      input.abortControllerRef.current = null;
+    }
+    input.setIsProvisioning(false);
+  }
 }
 
 function VirtualMachineProvisionSection({
@@ -412,6 +538,7 @@ function VirtualMachineProvisionSection({
   readonly routeFor: EnvironmentId | undefined;
   readonly onPaired: () => void;
 }) {
+  const gt = useGT();
   const { onChangeConnectionPairingUrl, onConnectPress } = useRemoteConnections();
   const [expanded, setExpanded] = useState(false);
   const [controllerUrl, setControllerUrl] = useState("");
@@ -419,7 +546,7 @@ function VirtualMachineProvisionSection({
   const [vmName, setVmName] = useState("");
   const [preset, setPreset] = useState<VirtualMachinePresetId>("standard");
   const [persistentWorkspace, setPersistentWorkspace] = useState(true);
-  const [phase, setPhase] = useState<VirtualMachineProvisioningPhase | null>(null);
+  const [_phase, setPhase] = useState<VirtualMachineProvisioningPhase | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isProvisioning, setIsProvisioning] = useState(false);
@@ -434,81 +561,33 @@ function VirtualMachineProvisionSection({
     [],
   );
 
-  const handleProvision = async () => {
-    setError(null);
-    let parsed: ReturnType<typeof parseVirtualMachineProvisioningInput>;
-    try {
-      parsed = parseVirtualMachineProvisioningInput({
-        controllerUrl,
-        controllerToken,
-        name: vmName,
-        preset,
-        persistentWorkspace,
-      });
-    } catch (validationError) {
-      setError(
-        validationError instanceof Error
-          ? validationError.message
-          : "Enter a valid provisioning configuration.",
-      );
-      return;
-    }
-
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    setIsProvisioning(true);
-    setPhase("pending");
-    setStatusMessage(formatVirtualMachinePhaseLabel("pending"));
-
-    try {
-      const provisioned = await provisionVirtualMachine(parsed, {
-        signal: controller.signal,
-        onStatusChange: (status) => {
-          setPhase(status.phase);
-          setStatusMessage(status.message ?? formatVirtualMachinePhaseLabel(status.phase));
-        },
-      });
-      setPhase("pairing");
-      setStatusMessage(formatVirtualMachinePhaseLabel("pairing"));
-      const pairingUrl = buildPairingUrl(provisioned.hostUrl, provisioned.pairingCode);
-      onChangeConnectionPairingUrl(pairingUrl);
-      const outcome = await onConnectPress(pairingUrl, routeFor);
-      if (!outcome.ok) {
-        setError(outcome.error ?? "Failed to pair with the provisioned virtual machine.");
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        return;
-      }
-      setPhase("ready");
-      setStatusMessage(formatVirtualMachinePhaseLabel("ready"));
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      onPaired();
-    } catch (provisionError) {
-      if (controller.signal.aborted) return;
-      setPhase("failed");
-      setError(
-        provisionError instanceof Error
-          ? provisionError.message
-          : "Failed to provision virtual machine.",
-      );
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    } finally {
-      if (abortControllerRef.current === controller) {
-        abortControllerRef.current = null;
-      }
-      setIsProvisioning(false);
-    }
-  };
+  const handleProvision = () =>
+    executeVirtualMachineProvisioning({
+      controllerUrl,
+      controllerToken,
+      vmName,
+      preset,
+      persistentWorkspace,
+      routeFor,
+      abortControllerRef,
+      onChangeConnectionPairingUrl,
+      onConnectPress,
+      setIsProvisioning,
+      setPhase,
+      setStatusMessage,
+      setError,
+      onPaired,
+    });
 
   return (
     <View collapsable={false} className="gap-2">
       <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-        Or provision a virtual machine
+        <T>Or provision a virtual machine</T>
       </Text>
       {!expanded ? (
         <ListRow
-          label="Virtual machine"
-          description="Boot a dedicated Omarchy KubeVirt VM with T3 Server and Computer Space."
+          label={gt`Virtual machine`}
+          description={gt`Boot a dedicated Omarchy KubeVirt VM with Kilne Server and Computer Space.`}
           onPress={() => setExpanded(true)}
         />
       ) : (
@@ -518,22 +597,26 @@ function VirtualMachineProvisionSection({
         >
           <View className="flex-row items-center justify-between gap-2">
             <Text className="text-base font-t3-semibold text-foreground">
-              Omarchy Virtual Machine
+              <T>Omarchy Virtual Machine</T>
             </Text>
             {!isProvisioning ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Collapse virtual machine form"
+                accessibilityLabel={gt`Collapse virtual machine form`}
                 onPress={() => setExpanded(false)}
                 className="px-2 py-1 active:opacity-70"
               >
-                <Text className="text-sm text-foreground-muted">Hide</Text>
+                <Text className="text-sm text-foreground-muted">
+                  <T>Hide</T>
+                </Text>
               </Pressable>
             ) : null}
           </View>
 
           <View className="gap-1.5">
-            <Text className="text-xs font-t3-medium text-foreground-muted">Size preset</Text>
+            <Text className="text-xs font-t3-medium text-foreground-muted">
+              <T>Size preset</T>
+            </Text>
             <View className="flex-row gap-2">
               {VIRTUAL_MACHINE_PRESETS.map((option) => {
                 const selected = preset === option.id;
@@ -561,7 +644,7 @@ function VirtualMachineProvisionSection({
 
           <View className="overflow-hidden rounded-2xl border border-border-subtle bg-screen/40">
             <PairingInputRow
-              label="Controller"
+              label={gt`Controller`}
               keyboardType="url"
               placeholder="https://spaces.example.com"
               value={controllerUrl}
@@ -573,8 +656,8 @@ function VirtualMachineProvisionSection({
             />
             <View className="ml-4 border-t border-border-subtle" />
             <PairingInputRow
-              label="Token"
-              placeholder="Optional bearer token"
+              label={gt`Token`}
+              placeholder={gt`Optional bearer token`}
               secureTextEntry
               value={controllerToken}
               editable={!isProvisioning}
@@ -585,8 +668,8 @@ function VirtualMachineProvisionSection({
             />
             <View className="ml-4 border-t border-border-subtle" />
             <PairingInputRow
-              label="Name"
-              placeholder="omarchy-work (optional)"
+              label={gt`Name`}
+              placeholder={gt`omarchy-work (optional)`}
               value={vmName}
               editable={!isProvisioning}
               onChangeText={(value) => {
@@ -598,13 +681,15 @@ function VirtualMachineProvisionSection({
 
           <View className="flex-row items-center justify-between gap-3 px-1">
             <View className="min-w-0 flex-1">
-              <Text className="text-sm font-t3-medium text-foreground">Persistent /workspace</Text>
+              <Text className="text-sm font-t3-medium text-foreground">
+                <T>Persistent /workspace</T>
+              </Text>
               <Text className="text-xs text-foreground-muted">
-                Keep repositories and files across VM restarts
+                <T>Keep repositories and files across VM restarts</T>
               </Text>
             </View>
             <NativeSwitch
-              accessibilityLabel="Persistent workspace volume"
+              accessibilityLabel={gt`Persistent workspace volume`}
               value={persistentWorkspace}
               disabled={isProvisioning}
               onValueChange={setPersistentWorkspace}
@@ -613,7 +698,7 @@ function VirtualMachineProvisionSection({
 
           {statusMessage && isProvisioning ? (
             <Text accessibilityLiveRegion="polite" className="text-xs text-foreground-muted">
-              {phase ? `${statusMessage}` : statusMessage}
+              {statusMessage}
             </Text>
           ) : null}
 
@@ -626,7 +711,7 @@ function VirtualMachineProvisionSection({
           <View className="flex-row items-center gap-2 pt-1">
             <View className="flex-1">
               <Button
-                label={isProvisioning ? "Provisioning…" : "Provision & Connect"}
+                label={isProvisioning ? gt`Provisioning…` : gt`Provision & Connect`}
                 tone="primary"
                 fullWidth
                 size="compact"
@@ -639,7 +724,7 @@ function VirtualMachineProvisionSection({
             </View>
             {isProvisioning ? (
               <Button
-                label="Cancel"
+                label={gt`Cancel`}
                 tone="secondary"
                 size="compact"
                 onPress={() => {
@@ -665,7 +750,7 @@ function PairingInputRow({
   readonly label: string;
 }) {
   return (
-    <View collapsable={false} className="h-13 flex-row items-center gap-3 px-4">
+    <View collapsable={false} className="min-h-[48px] flex-row items-center gap-3 px-4">
       <Text
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
@@ -678,7 +763,9 @@ function PairingInputRow({
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}
-        className="min-h-0 flex-1 rounded-none border-0 bg-transparent p-0 text-base leading-[23px]"
+        lineBreakModeIOS="middle"
+        textAlignVertical="center"
+        className="min-h-[48px] flex-1 self-stretch rounded-none border-0 bg-transparent p-0 text-base leading-[23px]"
       />
     </View>
   );

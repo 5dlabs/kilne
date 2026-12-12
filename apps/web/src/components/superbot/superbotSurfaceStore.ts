@@ -1,4 +1,6 @@
+import { msg } from "gt-react";
 import { useEffect, useSyncExternalStore } from "react";
+import { m } from "../../i18n/messages";
 import {
   type VoiceConversationSnapshot,
   getVoiceConversationLevels,
@@ -342,14 +344,16 @@ export function resolveSuperbotTransportBadge(
   if (diag?.stage) diagParts.push(diag.stage);
   if (diag?.category) diagParts.push(diag.category);
   if (diag?.providerCode) diagParts.push(diag.providerCode);
-  if (diag?.browserAudioPlaying) diagParts.push("Browser received and started room audio");
+  if (diag?.browserAudioPlaying) {
+    diagParts.push(m(msg("Browser received and started room audio")));
+  }
   if (attemptId) diagParts.push(`attempt ${attemptId}`);
   const diagnosticSummary = diagParts.length > 0 ? diagParts.join(" · ") : undefined;
 
   if (!snapshot || snapshot.phase === "ended") {
     return {
       state: "none",
-      label: "No active route",
+      label: m(msg("No active route")),
       ...(attemptId ? { attemptId } : {}),
       ...(diagnosticSummary ? { diagnosticSummary } : {}),
     };
@@ -362,12 +366,12 @@ export function resolveSuperbotTransportBadge(
       state: "livekit",
       label:
         diag?.namedSpeechMode === "gemini-live"
-          ? "t3-superbot-local · Gemini 3.8 Live configured"
+          ? m(msg("t3-superbot-local · Gemini 3.8 Live configured"))
           : diag?.namedSpeechMode === "google-split"
-            ? "Named worker · Google speech configured"
+            ? m(msg("Named worker · Google speech configured"))
             : diag?.namedAgent
-              ? "LiveKit · t3-superbot-local"
-              : "LiveKit Cloud · ElevenLabs voice",
+              ? m(msg("LiveKit · t3-superbot-local"))
+              : m(msg("LiveKit Cloud · ElevenLabs voice")),
       effectiveTransport: "livekit",
       ...(attemptId ? { attemptId } : {}),
       ...(diagnosticSummary ? { diagnosticSummary } : {}),
@@ -376,7 +380,7 @@ export function resolveSuperbotTransportBadge(
   if (confirmedTransport === "direct-elevenlabs") {
     return {
       state: "direct",
-      label: "Direct ElevenLabs",
+      label: m(msg("Direct ElevenLabs")),
       effectiveTransport: "direct-elevenlabs",
       ...(attemptId ? { attemptId } : {}),
       ...(diagnosticSummary ? { diagnosticSummary } : {}),
@@ -385,14 +389,14 @@ export function resolveSuperbotTransportBadge(
   if (snapshot.phase === "connecting") {
     return {
       state: "pending",
-      label: "Connecting route…",
+      label: m(msg("Connecting route…")),
       ...(attemptId ? { attemptId } : {}),
       ...(diagnosticSummary ? { diagnosticSummary } : {}),
     };
   }
   return {
     state: "none",
-    label: "No active route",
+    label: m(msg("No active route")),
     ...(attemptId ? { attemptId } : {}),
     ...(diagnosticSummary ? { diagnosticSummary } : {}),
   };

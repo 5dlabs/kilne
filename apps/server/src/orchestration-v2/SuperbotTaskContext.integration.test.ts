@@ -17,6 +17,7 @@ import {
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { superbotTaskContextRecord } from "@t3tools/shared/composerContextReferences";
 import { resolveSuperbotConversationThreadId } from "@t3tools/shared/superbotTaskPicker";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -287,6 +288,7 @@ const makeIntegratedLayer = (
     Layer.provideMerge(baseLayer),
     Layer.provide(settingsLayer),
     Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(databaseLayer))),
+    Layer.provide(NodeCrypto.layer),
   );
 };
 

@@ -121,16 +121,8 @@ function liveThreadIdsForEnvironment<
 
 /**
  * Resolves the effective `ProjectId` scope for Superbot thread lookup on an environment:
- * - When `projectId` is provided and `settings.superbotThreadIdsByProject[projectId]` points to a
- *   live (non-deleted, non-archived) thread in `threads`, returns `projectId` so per-project
- *   Superbot isolation takes precedence.
- * - Otherwise, if a live legacy global Superbot thread (`superbotThreadId` / `voiceRouterThreadId`)
- *   exists in `threads`, returns `null` so legacy environments without a per-project entry continue
- *   resolving their global Superbot thread.
- * - When no `projectId` was provided (`projectId == null`) and no live global Superbot thread
- *   exists, falls back to the first live per-project Superbot thread's `ProjectId`.
- * - When a specific `projectId` was provided with neither a live per-project thread nor a live
- *   global thread, returns `projectId` so per-project isolation is preserved.
+ * prefers a live per-project Superbot thread, falls back to a live legacy global thread,
+ * and otherwise returns the requested `projectId` (or first live per-project thread when null).
  */
 export function resolveScopedSuperbotProjectId<
   T extends Pick<SuperbotWorkspaceThread, "environmentId" | "id" | "archivedAt" | "deletedAt">,

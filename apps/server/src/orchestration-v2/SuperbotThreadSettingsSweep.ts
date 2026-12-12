@@ -1,8 +1,4 @@
-import {
-  type ProjectId,
-  type ServerSettingsPatch,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type ProjectId, type ServerSettingsPatch, type ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import * as Settings from "../serverSettings.ts";

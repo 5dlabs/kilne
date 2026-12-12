@@ -52,12 +52,7 @@ function FallbackKeyboardProvider(
 function FallbackKeyboardAvoidingView(
   props: ComponentProps<KeyboardControllerExports["KeyboardAvoidingView"]>,
 ) {
-  const {
-    automaticOffset: _automaticOffset,
-    behavior,
-    keyboardVerticalOffset,
-    ...rest
-  } = props;
+  const { automaticOffset: _automaticOffset, behavior, keyboardVerticalOffset, ...rest } = props;
   const rnBehavior =
     behavior === "height" || behavior === "padding" || behavior === "position"
       ? behavior

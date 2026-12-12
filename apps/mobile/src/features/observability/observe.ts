@@ -84,7 +84,8 @@ if (Observe !== null) {
             ? undefined
             : setCrashReportsEnabled(preferences.crashReportsEnabled !== false),
         // Observe keeps the last choice it was given, which stands in for the unreadable one.
-        (error: unknown) => console.warn("[observe] could not read the crash report setting", error),
+        (error: unknown) =>
+          console.warn("[observe] could not read the crash report setting", error),
       )
       .catch((error: unknown) => {
         console.warn("[observe] could not apply the crash report setting", error);

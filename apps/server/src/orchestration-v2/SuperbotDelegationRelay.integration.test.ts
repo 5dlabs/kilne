@@ -11,6 +11,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
+  withMessageSenderNote,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderTurn,
@@ -327,7 +328,7 @@ it.live(
           projectionLayer,
           receiptsLayer,
           harnessLayer,
-        );
+        ).pipe(Layer.provideMerge(NodeCrypto.layer));
         const threadManagementLayer = ThreadManagementService.layer.pipe(
           Layer.provideMerge(orchestrationLayer),
         );
@@ -475,7 +476,13 @@ it.live(
           const taskATurn = yield* controlled.takeStartedFor(taskAId);
 
           // Task A received ONLY the explicitly authored delegation prompt, NOT the user's transcript or Superbot's reply!
-          assert.equal(taskATurn.text, delegatedPromptA);
+          assert.equal(
+            taskATurn.text,
+            withMessageSenderNote(
+              { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+              delegatedPromptA,
+            ),
+          );
           const taskAProjectionDuringRun = yield* orchestrator.getThreadProjection(taskAId);
           assert.equal(taskAProjectionDuringRun.messages.length, 1);
           assert.equal(taskAProjectionDuringRun.messages[0]?.text, delegatedPromptA);
@@ -531,7 +538,13 @@ it.live(
             clientRequestId: "req-delegate-b-1",
           });
           const taskBTurn = yield* controlled.takeStartedFor(taskBId);
-          assert.equal(taskBTurn.text, delegatedPromptB);
+          assert.equal(
+            taskBTurn.text,
+            withMessageSenderNote(
+              { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+              delegatedPromptB,
+            ),
+          );
 
           // 6a. Permission scope enforcement (fail-closed) while live:
           //     - Archived target thread must be rejected.
@@ -907,7 +920,13 @@ it.live(
               });
               originalTaskARunId = sendResultA.runId;
               const taskATurn = yield* controlled.takeStartedFor(taskAId);
-              assert.equal(taskATurn.text, delegatedPromptA);
+              assert.equal(
+                taskATurn.text,
+                withMessageSenderNote(
+                  { createdBy: "agent", creationSource: "mcp", senderThreadId: superThreadId },
+                  delegatedPromptA,
+                ),
+              );
 
               yield* superTurn1.completeWith("Delegated staging health check to Deploy API.");
               yield* awaitThreadProjection(

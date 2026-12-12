@@ -10,11 +10,11 @@
 
 ## 1. Core Architecture Split
 
-| Layer | Where It Runs | Responsibilities |
-|---|---|---|
-| **Spatial / Client Shell** | Meta Quest (Horizon OS), AR Glasses (RayNeo X3 Pro, Vuzix Ultralite Pro OEM), Mobile (iOS/Android), Desktop, Web | UI, floating spatial panels, HUD mode, LiveKit Superbot audio/captions, hand-gesture input, optional ultra-low-latency local edge tasks (VAD, echo guard, System-1 voice routing such as Liquid `d1-omni-600M`). |
-| **Shared Client Runtime** | `packages/client-runtime` + `packages/contracts` | WebSocket protocol, auth/pairing, LiveKit Named Talk reconnect supervisor, thread/worker state projections. |
-| **Compute & Orchestration** | Remote **Omarchy Linux VMs** (`omarchy-spaces-operator` / KubeVirt) or local Mac/Linux host | T3 Server, multi-provider coding agents (Antigravity, Claude, Cursor, Codex, OpenClaw, Hermes), git worktrees, builds, containers, and **Computer Space** (`cua-spacesd`) desktop streaming. |
+| Layer                       | Where It Runs                                                                                                    | Responsibilities                                                                                                                                                                                                 |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Spatial / Client Shell**  | Meta Quest (Horizon OS), AR Glasses (RayNeo X3 Pro, Vuzix Ultralite Pro OEM), Mobile (iOS/Android), Desktop, Web | UI, floating spatial panels, HUD mode, LiveKit Superbot audio/captions, hand-gesture input, optional ultra-low-latency local edge tasks (VAD, echo guard, System-1 voice routing such as Liquid `d1-omni-600M`). |
+| **Shared Client Runtime**   | `packages/client-runtime` + `packages/contracts`                                                                 | WebSocket protocol, auth/pairing, LiveKit Named Talk reconnect supervisor, thread/worker state projections.                                                                                                      |
+| **Compute & Orchestration** | Remote **Omarchy Linux VMs** (`omarchy-spaces-operator` / KubeVirt) or local Mac/Linux host                      | T3 Server, multi-provider coding agents (Antigravity, Claude, Cursor, Codex, OpenClaw, Hermes), git worktrees, builds, containers, and **Computer Space** (`cua-spacesd`) desktop streaming.                     |
 
 ## 2. One Codebase Across Every Surface
 
@@ -41,6 +41,7 @@
 ## 4. Hardware Strategy (Hardware-Agnostic)
 
 Rather than locking distribution to a single smart-glasses SKU, Kiln is hardware-agnostic:
+
 - **MVP / Immediate:** **Meta Quest** (in hand; native Android APK sideloading + passthrough multi-panel & HUD modes).
 - **Near-term AR Glasses:** **RayNeo X3 Pro** (zero-MOQ retail full-color Android waveguide) and **Vuzix Ultralite Pro OEM** (white-label OEM path).
 - **Everyday Carry:** **iOS / Android**, **Desktop / Web**, and **Tesla** (browser + Bluetooth voice).

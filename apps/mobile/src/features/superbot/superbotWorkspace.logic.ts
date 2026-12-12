@@ -1,3 +1,6 @@
+import { msg } from "gt-react-native";
+
+import { m } from "../../i18n/messages";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type {
   EnvironmentId,
@@ -163,7 +166,7 @@ export function formatRelativeTimeCompact(iso: string, nowMs: number): string {
   const parsed = Date.parse(iso);
   if (!Number.isFinite(parsed)) return "";
   const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
-  if (diffSec < 45) return "Just now";
+  if (diffSec < 45) return m(msg("Just now"));
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;
   const diffHr = Math.floor(diffMin / 60);
@@ -240,8 +243,7 @@ export function summarizeWatchedThreadProgress(input: {
   } else if (phase === "waiting") {
     headline = assistantSnippet ?? "Waiting for your input.";
   } else if (phase === "queued") {
-    headline =
-      queuedCount > 1 ? `${queuedCount} turns queued to run.` : "Queued to start next.";
+    headline = queuedCount > 1 ? `${queuedCount} turns queued to run.` : "Queued to start next.";
   } else if (assistantSnippet) {
     headline = assistantSnippet;
   } else if (phase === "completed") {

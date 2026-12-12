@@ -1,11 +1,35 @@
+import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import type { EnvironmentId } from "@t3tools/contracts";
+import * as Arr from "effect/Array";
+import * as Order from "effect/Order";
+
+import { msg } from "gt-react-native";
 
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { ThreadListStatusFilter } from "../../persistence/mobile-preferences";
+import { m, type MessageResolver } from "../../i18n/messages";
+import type { WorkspaceEnvironment } from "../../state/workspaceModel";
 
 export interface HomeListFilterMenuEnvironment {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+}
+
+export function homeListFilterEnvironments(environments: ReadonlyArray<WorkspaceEnvironment>) {
+  return orderPinnedEnvironmentsFirst(
+    Arr.sort(
+      environments
+        .filter((environment) => environment.isEnabled)
+        .map((environment) => ({
+          environmentId: environment.environmentId,
+          label: environment.environmentLabel,
+          connectionState: environment.connectionState,
+          isPinned: environment.isPinned,
+        })),
+      Order.mapInput(Order.String, (environment: { readonly label: string }) => environment.label),
+    ),
+    (environment) => environment.isPinned,
+  );
 }
 
 export interface HomeListFilterMenuProject {
@@ -19,37 +43,53 @@ export interface HomeListFilterMenuStatus {
 }
 
 export const THREAD_LIST_STATUS_FILTER_OPTIONS: ReadonlyArray<HomeListFilterMenuStatus> = [
-  { value: "running", label: "Running" },
-  { value: "completed", label: "Completed" },
-  { value: "stopped", label: "Stopped" },
-  { value: "failed", label: "Failed" },
+  { value: "running", label: msg("Running") },
+  { value: "completed", label: msg("Completed") },
+  { value: "stopped", label: msg("Stopped") },
+  { value: "failed", label: msg("Failed") },
 ];
 
-export function threadListStatusFilterLabel(status: ThreadListStatusFilter): string {
-  return (
-    THREAD_LIST_STATUS_FILTER_OPTIONS.find((option) => option.value === status)?.label ?? status
-  );
+export function threadListStatusFilterLabel(
+  status: ThreadListStatusFilter,
+  resolve: MessageResolver = m,
+): string {
+  const option = THREAD_LIST_STATUS_FILTER_OPTIONS.find((candidate) => candidate.value === status);
+  return option ? resolve(option.label) : status;
 }
 
-export function buildHomeListFilterMenuItems(props: {
-  readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
-  readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
-  readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly selectedProjectKey: string | null;
-  readonly selectedStatus: ThreadListStatusFilter | null;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-  readonly onProjectChange: (projectKey: string | null) => void;
-  readonly onStatusChange: (status: ThreadListStatusFilter | null) => void;
-}): AppBarMenuItem[] {
+export function buildHomeListFilterMenuItems(
+  props: {
+    readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
+    readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
+    readonly selectedEnvironmentId: EnvironmentId | null;
+    readonly selectedProjectKey: string | null;
+    readonly selectedStatus: ThreadListStatusFilter | null;
+    readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+    readonly onProjectChange: (projectKey: string | null) => void;
+    readonly onStatusChange: (status: ThreadListStatusFilter | null) => void;
+    readonly onSelectThreads?: () => void;
+  },
+  resolve: MessageResolver = m,
+): AppBarMenuItem[] {
   const items: AppBarMenuItem[] = [
+    ...(props.onSelectThreads
+      ? [
+          {
+            id: "select-threads",
+            title: resolve(msg("Select threads")),
+            icon: "checkmark.circle",
+            onPress: props.onSelectThreads,
+          },
+        ]
+      : []),
     {
       id: "environment",
-      title: "Environment",
+      title: resolve(msg({ context: "filter menu heading" })`Environment`),
       items: [
         {
-          id: "environment:all",
-          title: "All environments",
-          subtitle: "Show threads from every environment",
+          id: "all-environments",
+          title: resolve(msg("All environments")),
+          subtitle: resolve(msg("Show threads from every environment")),
           selected: props.selectedEnvironmentId === null,
           onPress: () => props.onEnvironmentChange(null),
         },
@@ -66,12 +106,12 @@ export function buildHomeListFilterMenuItems(props: {
   if (props.projects.length > 0) {
     items.push({
       id: "project",
-      title: "Project",
+      title: resolve(msg({ context: "filter menu heading" })`Project`),
       items: [
         {
           id: "project:all",
-          title: "All projects",
-          subtitle: "Show threads from every project",
+          title: resolve(msg("All projects")),
+          subtitle: resolve(msg("Show threads from every project")),
           selected: props.selectedProjectKey === null,
           onPress: () => props.onProjectChange(null),
         },
@@ -87,18 +127,18 @@ export function buildHomeListFilterMenuItems(props: {
 
   items.push({
     id: "status",
-    title: "Status",
+    title: resolve(msg({ context: "filter menu heading" })`Status`),
     items: [
       {
         id: "status:all",
-        title: "All statuses",
-        subtitle: "Show threads in every status",
+        title: resolve(msg("All statuses")),
+        subtitle: resolve(msg("Show threads in every status")),
         selected: props.selectedStatus === null,
         onPress: () => props.onStatusChange(null),
       },
       ...THREAD_LIST_STATUS_FILTER_OPTIONS.map((status) => ({
         id: `status:${status.value}`,
-        title: status.label,
+        title: resolve(status.label),
         selected: props.selectedStatus === status.value,
         onPress: () => props.onStatusChange(status.value),
       })),

@@ -13,6 +13,7 @@ import * as ServerConfig from "../../config.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { ProviderAdapterDriverCreateError } from "@t3tools/provider-core/server/adapterDriver";
+import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import {
   makeReplayServerConfig,
@@ -95,6 +96,43 @@ function metadataFromTranscript(transcript: ProviderReplayTranscript): {
   };
 }
 
+export function withKilneCodexClientInfo(
+  transcript: CodexReplay.CodexAppServerReplayTranscript,
+): CodexReplay.CodexAppServerReplayTranscript {
+  return {
+    ...transcript,
+    entries: transcript.entries.map((entry) => {
+      if (
+        entry.type !== "expect_outbound" ||
+        !Predicate.isObject(entry.frame) ||
+        entry.frame.method !== "initialize" ||
+        !Predicate.isObject(entry.frame.params) ||
+        !Predicate.isObject(entry.frame.params.clientInfo)
+      ) {
+        return entry;
+      }
+      const clientInfo = entry.frame.params.clientInfo;
+      if (clientInfo.name !== "T3 Code" && clientInfo.title !== "T3 Code") {
+        return entry;
+      }
+      return {
+        ...entry,
+        frame: {
+          ...entry.frame,
+          params: {
+            ...entry.frame.params,
+            clientInfo: {
+              ...clientInfo,
+              ...(clientInfo.name === "T3 Code" ? { name: "Kilne" } : {}),
+              ...(clientInfo.title === "T3 Code" ? { title: "Kilne" } : {}),
+            },
+          },
+        },
+      };
+    }),
+  };
+}
+
 export function layer(input: {
   readonly transcript: CodexReplay.CodexAppServerReplayTranscript;
   readonly driver?: CodexReplay.CodexAppServerReplayDriver;
@@ -139,10 +177,9 @@ export function layer(input: {
       Layer.mergeAll(
         layerReplayClientFactory,
         layerServerConfig,
-        NodeServices.layer,
-        NodeCrypto.layer,
         IdAllocator.layer,
-      ),
+        PortScanner.layerTest,
+      ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
   );
 
@@ -160,6 +197,7 @@ export const CodexOrchestratorReplayHarness: OrchestratorV2ProviderReplayHarness
   driver: CodexAdapterV2.CODEX_DRIVER_KIND,
   decodeTranscript: (transcript) =>
     decodeCodexAppServerReplayTranscript(transcript).pipe(
+      Effect.map(withKilneCodexClientInfo),
       Effect.mapError(
         (cause) =>
           new CodexReplayTranscriptDecodeError({

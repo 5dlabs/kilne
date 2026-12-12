@@ -73,7 +73,13 @@ export async function connectLiveKitTalkRoom(
   const isOutputAudible = () => !outputFenced && !speakerMuted;
 
   const startAudioCheck = () => {
-    if (!input.onAudioPlaying || closed || !isOutputAudible() || audioPlayingReported || !replyTrack)
+    if (
+      !input.onAudioPlaying ||
+      closed ||
+      !isOutputAudible() ||
+      audioPlayingReported ||
+      !replyTrack
+    )
       return;
     if (audioCheckTimer !== null) return;
     audioCheckTimer = setInterval(() => {

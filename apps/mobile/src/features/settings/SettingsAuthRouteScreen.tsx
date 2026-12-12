@@ -5,6 +5,7 @@ import type {
   UserProfileView as UserProfileViewType,
 } from "@clerk/expo/native-components";
 import { useNavigation } from "@react-navigation/native";
+import { T, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 
@@ -32,6 +33,7 @@ const ClerkNativeViews: {
 const USER_PROFILE_CUSTOM_PAGES = [
   {
     path: "t3-connect",
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
     label: "Kilne Connect",
     icon: "globe",
     content: <T3ConnectProfilePage />,
@@ -44,6 +46,7 @@ export function SettingsAuthRouteScreen() {
 }
 
 function ConfiguredSettingsAuthRouteScreen() {
+  const gt = useGT();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const navigation = useNavigation();
   const handleHostBack = () => navigation.goBack();
@@ -65,13 +68,15 @@ function ConfiguredSettingsAuthRouteScreen() {
     return (
       <View className="flex-1 items-center justify-center gap-3 bg-sheet px-6">
         <Text className="text-center text-base font-semibold text-foreground">
-          Native Clerk account screens are unavailable in Expo Go
+          <T>Native Clerk account screens are unavailable in Expo Go</T>
         </Text>
         <Text className="text-center text-sm text-muted-foreground">
-          Connect directly to your T3 environment via Settings → Environments, or use a custom T3
-          Code build for cloud sign-in.
+          <T>
+            Connect directly to your Kilne environment via Settings → Environments, or use a custom
+            Kilne build for cloud sign-in.
+          </T>
         </Text>
-        <Button label="Back" tone="secondary" onPress={handleHostBack} />
+        <Button label={gt`Back`} tone="secondary" onPress={handleHostBack} />
       </View>
     );
   }

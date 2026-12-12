@@ -30,7 +30,10 @@ export const SECRET_LIKE_PATTERN =
  * Never passes raw secrets, credentials, URLs, shell flags, or long prompts into early-plan speech.
  */
 export function sanitizeEarlyPlanSummary(utterance: string): string {
-  const normalized = utterance.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  const normalized = utterance
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!normalized || SECRET_LIKE_PATTERN.test(normalized)) {
     return "your request";
   }
@@ -101,8 +104,7 @@ export function decodeFollowUpSegment(
     return {
       turnId: parsed.turnId,
       summary: sanitizeEarlyPlanSummary(parsed.summary),
-      currentActivity:
-        typeof activity === "string" && activity.trim() ? activity.trim() : null,
+      currentActivity: typeof activity === "string" && activity.trim() ? activity.trim() : null,
     };
   } catch {
     return null;

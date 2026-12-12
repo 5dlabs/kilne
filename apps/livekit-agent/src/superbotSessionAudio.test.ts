@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-wall-clock-in-tests, t3code/no-real-time-wait-in-tests -- Tests exercise livekit-agent AgentSession real-time audio framing, TTS idle timeouts, and barge-in holds. */
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
@@ -105,7 +106,9 @@ function makeFakeGeminiTts(
           ackPrompts.push(input);
           queueMicrotask(() => {
             callbacks.onmessage(audioMsg(ackSample));
-            callbacks.onmessage({ serverContent: { outputTranscription: { text: "I heard you." } } });
+            callbacks.onmessage({
+              serverContent: { outputTranscription: { text: "I heard you." } },
+            });
             callbacks.onmessage({ serverContent: { generationComplete: true } });
           });
         },
@@ -863,7 +866,9 @@ describe("Superbot AgentSession Gemini Live audio delivery", () => {
     let nowMs = 50_000;
     let turnCounter = 0;
     const holds: Array<PromiseWithResolvers<T3TurnResult>> = [];
-    const progressCallbacks: Array<NonNullable<Parameters<T3ThreadClient["submitTurn"]>[0]["onProgress"]>> = [];
+    const progressCallbacks: Array<
+      NonNullable<Parameters<T3ThreadClient["submitTurn"]>[0]["onProgress"]>
+    > = [];
     const turnIds: string[] = [];
     let planClosedOnPreempt = false;
     const planStarted = Promise.withResolvers<void>();
@@ -1072,7 +1077,9 @@ describe("Superbot AgentSession Gemini Live audio delivery", () => {
             ackCalls += 1;
             queueMicrotask(() => {
               callbacks.onmessage(audioMsg(11));
-              callbacks.onmessage({ serverContent: { outputTranscription: { text: "I heard you." } } });
+              callbacks.onmessage({
+                serverContent: { outputTranscription: { text: "I heard you." } },
+              });
               callbacks.onmessage({ serverContent: { generationComplete: true } });
             });
           },
@@ -1239,7 +1246,9 @@ describe("Superbot AgentSession Gemini Live audio delivery", () => {
           sendRealtimeInput() {
             queueMicrotask(() => {
               callbacks.onmessage(audioMsg(11));
-              callbacks.onmessage({ serverContent: { outputTranscription: { text: "I heard you." } } });
+              callbacks.onmessage({
+                serverContent: { outputTranscription: { text: "I heard you." } },
+              });
               callbacks.onmessage({ serverContent: { generationComplete: true } });
             });
           },
@@ -2005,9 +2014,10 @@ describe("Superbot live voice hearing vs FIFO T3 forwarding (isolated timing & p
     });
 
     // Start slow Turn 1.
-    expect(
-      coordinator.handleFinalizedUtterance({ turnId: "t1", text: "Run full audit" }),
-    ).toEqual({ action: "dispatched", turnId: "t1" });
+    expect(coordinator.handleFinalizedUtterance({ turnId: "t1", text: "Run full audit" })).toEqual({
+      action: "dispatched",
+      turnId: "t1",
+    });
     await Promise.resolve();
     expect(dispatched).toHaveLength(1);
     expect(spokenSegments).toHaveLength(1);
@@ -2170,4 +2180,3 @@ describe("Superbot live voice hearing vs FIFO T3 forwarding (isolated timing & p
     expect(superCoord.getProjection().completedTurnIds).toEqual(["s1", "s2"]);
   });
 });
-

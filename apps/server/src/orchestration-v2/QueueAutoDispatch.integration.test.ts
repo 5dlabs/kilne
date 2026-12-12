@@ -11,6 +11,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderTurn,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -291,6 +292,7 @@ const makeHarnessLayer = (
     Layer.provideMerge(baseLayer),
     Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
     Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(databaseLayer))),
+    Layer.provide(NodeCrypto.layer),
   );
 };
 

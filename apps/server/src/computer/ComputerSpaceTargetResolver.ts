@@ -1,8 +1,8 @@
-import * as NodeFSP from "node:fs/promises";
 import type { ComputerSpaceTarget } from "@t3tools/contracts";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -104,11 +104,10 @@ const envConfig = Config.all({
 });
 
 const readTokenFile = Effect.fn("ComputerSpaceTargetResolver.readTokenFile")(function* (
+  fs: FileSystem.FileSystem,
   filePath: string,
 ) {
-  const raw = yield* Effect.tryPromise(() => NodeFSP.readFile(filePath, "utf8")).pipe(
-    Effect.catchCause(() => Effect.succeed("")),
-  );
+  const raw = yield* fs.readFileString(filePath).pipe(Effect.catchCause(() => Effect.succeed("")));
   const trimmed = raw.trim();
   return trimmed.length > 0 ? Option.some(Redacted.make(trimmed)) : Option.none();
 });
@@ -117,6 +116,7 @@ const readTokenFile = Effect.fn("ComputerSpaceTargetResolver.readTokenFile")(fun
 export const layerFromEnv = Layer.effect(
   ComputerSpaceTargetResolver,
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
     const config = yield* envConfig.pipe(
       Effect.orElseSucceed(() => ({
         url: Option.none<string>(),
@@ -129,11 +129,9 @@ export const layerFromEnv = Layer.effect(
       })),
     );
 
-    const hasOperatorIdentity = Option.isSome(config.namespace) && Option.isSome(config.spaceName);
-
     const resolveToken = Effect.gen(function* () {
       if (Option.isSome(config.tokenFile) && config.tokenFile.value.trim().length > 0) {
-        const fromFile = yield* readTokenFile(config.tokenFile.value.trim());
+        const fromFile = yield* readTokenFile(fs, config.tokenFile.value.trim());
         if (Option.isSome(fromFile)) return fromFile;
       }
       return config.token;
@@ -143,7 +141,7 @@ export const layerFromEnv = Layer.effect(
       const token = yield* resolveToken;
       if (Option.isNone(token)) return Option.none();
 
-      if (hasOperatorIdentity) {
+      if (Option.isSome(config.namespace) && Option.isSome(config.spaceName)) {
         return makeOperatorTarget({
           namespace: config.namespace.value,
           spaceName: config.spaceName.value,

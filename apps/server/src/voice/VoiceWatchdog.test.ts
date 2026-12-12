@@ -9,6 +9,7 @@ import {
   type VoiceHealthEntry,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -65,6 +66,7 @@ const layerTest = VoiceWatchdog.layer.pipe(
       ),
     ),
   ),
+  Layer.provide(NodeCrypto.layer),
 );
 
 const startThread = Effect.fn("test.voiceWatchdog.startThread")(function* (
